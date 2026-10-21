@@ -44,7 +44,7 @@ action 'urlencode' urlDecode(text input: 'WFInput'): text {
 action 'openxcallbackurl' openXCallbackURL(text url: 'WFXCallbackURL')
 
 // [Doc]: [Safari] Get Current URL: Get current URL in Safari.
-action 'safari.geturl' getCurrentURL()
+action mac 'safari.geturl' getCurrentURL()
 
 // [Doc]: [Safari] Show Webpage: Show webpage using Safari.
 action showWebpage(text url: 'WFURL', bool ?useReader: 'WFEnterSafariReader')
@@ -91,8 +91,20 @@ action 'giphy' searchGiphy(text query: 'WFGiphyQuery')
 // [Doc]: [Articles] Get Article: Get article from webpage.
 action getArticle(text webpage: 'WFWebPage')
 
+enum articleDetail {
+	'Name',
+	'URL',
+	'Main Image URL',
+	'Number of Words',
+	'Excerpt',
+	'Body',
+	'Published Date',
+	'Author',
+	'Title',
+}
+
 // [Doc]: [Articles] Get Article Detail: Get a detail about an article.
-action 'properties.articles' getArticleDetail(variable article: 'WFInput', text detail: 'WFContentItemPropertyName')
+action 'properties.articles' getArticleDetail(variable article: 'WFInput', articleDetail detail: 'WFContentItemPropertyName')
 
 // [Doc]: [RSS] Get RSS: Get RSS feed contents at URL. Limited by number of items.
 action 'rss' getRSS(number items: 'WFRSSItemQuantity', text url: 'WFRSSFeedURL')

@@ -19,8 +19,11 @@ action 'makezip' makeArchive(variable files: 'WFInput', archiveFormat ?format: '
 // [Doc]: [Archives] Extract Archive: Extract files from the archive `file`.
 action 'unzip' extractArchive(variable file: 'WFArchive')
 
-// [Doc]: [Books] Add to Books: Add `input` to books. `input` is expected to be a PDF or epub file.
-action 'com.apple.iBooksX.openin' addToBooks(variable input: 'BooksInput')
+// [Doc]: [Books] Add to Books: Add `input` to books. `input` is expected to be a PDF file. Shortcuts calls this Add PDF to Books on iPhone and iPad.
+action !mac 'com.apple.iBooks.openin' addToBooks(variable input: 'BooksInput')
+
+// [Doc]: [Books] Add to Books (Mac): Add `input` to books. `input` is expected to be a PDF or epub file.
+action mac 'com.apple.iBooksX.openin' addToBooksMac(variable input: 'BooksInput')
 
 // [Doc]: [Editing] Markup: Opens document in a markup editor.
 action 'avairyeditphoto' markup(variable document: 'WFDocument')

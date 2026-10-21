@@ -6,4 +6,10 @@ const titledWindows = getWindows("Title")
 const orderedWindows = getWindows("Title", "asc")
 const limitedWindows = getWindows("Title", "asc", 3)
 
+// Safari's Get Current URL only runs on Mac
+const currentURL = getCurrentURL()
+
+// Books on Mac is a different action from Add PDF to Books on iPhone
+addToBooksMac(allWindows)
+
 show("✅ All tests passed")

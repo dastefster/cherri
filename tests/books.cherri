@@ -1,0 +1,6 @@
+// compile-only: checks the iPhone Add PDF to Books identifier; the file picker needs a real file
+
+const bookFile = getFile("Documents/Example.pdf")
+addToBooks(bookFile)
+
+show("✅ All tests passed")

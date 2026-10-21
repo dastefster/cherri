@@ -34,4 +34,11 @@ const host = getURLDetail("{API_URL}", "Host")
 openCustomXCallbackURL("myapp://do-something")
 openCustomXCallbackURL("myapp://do-something", "success", "cancel", "error", "myapp://done")
 
+// Article details, one per option in Shortcuts
+const article = getArticle("https://example.com/article")
+const articleTitle = getArticleDetail(article, "Title")
+const articleAuthor = getArticleDetail(article, "Author")
+const articleBody = getArticleDetail(article, "Body")
+const articleWords = getArticleDetail(article, "Number of Words")
+
 show("✅ All tests passed")
