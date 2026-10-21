@@ -49,4 +49,11 @@ if allCapitalized != "Hello World" {
     mustOutput("❌ FAIL: capitalizeAll — got {allCapitalized}, expected 'Hello World'", "❌ FAIL: capitalizeAll — got {allCapitalized}, expected 'Hello World'")
 }
 
+// splitText and joinText with the separator left out, which defaults to a new line
+@lines = splitText("one\ntwo")
+const linesJoined = joinText(@lines)
+if linesJoined != "one\ntwo" {
+    mustOutput("❌ FAIL: splitText/joinText default separator — got {linesJoined}, expected 'one' and 'two' on separate lines", "❌ FAIL: splitText/joinText default separator — got {linesJoined}, expected 'one' and 'two' on separate lines")
+}
+
 show("✅ All tests passed")

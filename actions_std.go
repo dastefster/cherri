@@ -1270,7 +1270,7 @@ var actions = map[string]*actionDefinition{
 				return map[string]any{}
 			}
 
-			if args[2].value != nil {
+			if len(args) > 2 && args[2].value != nil {
 				params = map[string]any{
 					"WFContentItemLimitEnabled": true,
 				}
@@ -1278,7 +1278,7 @@ var actions = map[string]*actionDefinition{
 			return
 		},
 		check: func(args []actionArgument, _ *actionDefinition) {
-			if args[1].value != nil {
+			if len(args) > 1 && args[1].value != nil {
 				var alphabetic = []string{"Title", "App Name", "Name", "Random"}
 				var numeric = []string{"Width", "Height", "X Position", "Y Position", "Window Index"}
 				var sortBy = getArgValue(args[0]).(string)
@@ -2028,7 +2028,11 @@ func textParts(args []actionArgument) map[string]any {
 		"Show-text": true,
 	}
 
-	var separator = getArgValue(args[1])
+	// The separator is optional and defaults to a new line, so it is not in args when it was left out.
+	var separator any = "\n"
+	if len(args) > 1 {
+		separator = getArgValue(args[1])
+	}
 	switch {
 	case separator == " ":
 		data["WFTextSeparator"] = "Spaces"

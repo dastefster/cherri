@@ -1,0 +1,9 @@
+// compile-only: Mac-only action, checks the optional arguments can be left out
+#define mac true
+
+const allWindows = getWindows()
+const titledWindows = getWindows("Title")
+const orderedWindows = getWindows("Title", "asc")
+const limitedWindows = getWindows("Title", "asc", 3)
+
+show("✅ All tests passed")
