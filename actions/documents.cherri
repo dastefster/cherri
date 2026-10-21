@@ -140,4 +140,4 @@ enum QRCodeErrorCorrection {
 action 'generatebarcode' makeQRCode(text input: 'WFText', QRCodeErrorCorrection ?errorCorrection: 'WFQRErrorCorrectionLevel' = "Medium", color foregroundColor: 'WFQRForegroundColor' = color(0.0,0.0,0.0,1.0), color backgroundColor: 'WFQRBackgroundColor' = color(2.0,2.0,2.0,1.0))
 
 // [Doc]: Convert to USDZ
-action 'com.apple.HydraUSDAppIntents.ConvertToUSDZ' convertToUSDZ(variable file)
+action mac 'com.apple.HydraUSDAppIntents.ConvertToUSDZ' convertToUSDZ(variable file)

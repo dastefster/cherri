@@ -12,4 +12,7 @@ const currentURL = getCurrentURL()
 // Books on Mac is a different action from Add PDF to Books on iPhone
 addToBooksMac(allWindows)
 
+// Convert to USDZ is not on iPhone
+convertToUSDZ(allWindows)
+
 show("✅ All tests passed")
