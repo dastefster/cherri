@@ -45,7 +45,7 @@ type Value struct {
 	Value                       any                          `plist:",omitempty"`
 	Variable                    any                          `plist:",omitempty"`
 	WFDictionaryFieldValueItems []WFDictionaryFieldValueItem `plist:",omitempty"`
-	AttachmentsByRange          map[string]Value             `plist:",omitempty"`
+	AttachmentsByRange          map[string]Value             `plist:"attachmentsByRange,omitempty"`
 	String                      string                       `plist:",omitempty"`
 	Aggrandizements             []Aggrandizement             `plist:",omitempty"`
 	Prompt                      string                       `plist:",omitempty"`
@@ -153,6 +153,7 @@ type WFConditionParam struct {
 	WFCondition               int             `plist:",omitempty"`
 	WFInput                   WFInputVariable `plist:",omitempty"`
 	WFConditionalActionString any             `plist:",omitempty"`
+	WFLinkEnumeration         any             `plist:",omitempty"`
 	WFNumberValue             any             `plist:",omitempty"`
 	WFAnotherNumber           any             `plist:",omitempty"`
 	WFDate                    any             `plist:",omitempty"`

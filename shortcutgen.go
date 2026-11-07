@@ -95,10 +95,7 @@ func generateActions() {
 			if actions[tokenAction.ident] == nil {
 				exit(fmt.Sprintf("Undefined action '%s'", tokenAction.ident))
 			}
-			setCurrentAction(tokenAction.ident, actions[tokenAction.ident])
-			if tokenAction.ident == "rawAction" && len(tokenAction.args) > 0 {
-				currentAction.definition.overrideIdentifier = getArgValue(tokenAction.args[0]).(string)
-			}
+			selectAction(tokenAction)
 			makeAction(tokenAction.args, &WFActionReference{})
 		case Repeat:
 			makeRepeatAction(&t)
@@ -111,6 +108,16 @@ func generateActions() {
 		case Conditional:
 			makeConditionalAction(&t)
 		}
+	}
+}
+
+// selectAction makes the action being called the current action. A raw action takes its identifier from its first
+// argument. That used to be applied only to a bare call, so `const x = rawAction(...)` and `@x = rawAction(...)`
+// were written as the generic raw action and Shortcuts could not run them.
+func selectAction(call action) {
+	setCurrentAction(call.ident, actions[call.ident])
+	if call.ident == "rawAction" && len(call.args) > 0 {
+		currentAction.definition.overrideIdentifier = getArgValue(call.args[0]).(string)
 	}
 }
 
@@ -222,7 +229,7 @@ func makeVariableValue(reference *WFActionReference, valueType tokenType, value 
 	case Action:
 		var valuePtr = *value
 		var action = valuePtr.(action)
-		setCurrentAction(action.ident, actions[action.ident])
+		selectAction(action)
 		makeAction(action.args, reference)
 	case Dict:
 		addStdAction("dictionary", attachReferenceToParams(map[string]any{
@@ -939,7 +946,13 @@ func makeConditionalAction(t *token) {
 			}
 			var inputType = inputEffectiveType(firstArg.value.(varValue))
 			if len(firstCondition.arguments) > 1 {
-				conditionalParameterLegacy(conditionalParams, firstCondition.arguments[1], inputType)
+				if choice, isChoice := conditionalLinkEnumeration(conditionCode, firstArg.value.(varValue), firstCondition.arguments[1]); isChoice {
+					// Shortcuts writes an empty string here next to the choice, so match it.
+					conditionalParams["WFConditionalActionString"] = ""
+					conditionalParams["WFLinkEnumeration"] = choice
+				} else {
+					conditionalParameterLegacy(conditionalParams, firstCondition.arguments[1], inputType)
+				}
 			}
 			if len(firstCondition.arguments) > 2 {
 				conditionalParameterLegacy(conditionalParams, firstCondition.arguments[2], inputType)
@@ -959,6 +972,57 @@ func makeConditionalAction(t *token) {
 }
 
 var filterTemplates []WFConditionParam
+
+// conditionalLinkEnumeration reports whether a comparison is against one of an action's fixed choices, and if so the number Shortcuts stores for it.
+// Without this the choice would be written as text, which Shortcuts shows as an empty "Choose" placeholder.
+func conditionalLinkEnumeration(conditionCode int, input varValue, arg actionArgument) (string, bool) {
+	if conditionCode != conditions[Is] && conditionCode != conditions[Not] {
+		return "", false
+	}
+
+	var choices = linkEnumerationChoices(input)
+	if len(choices) == 0 || (arg.valueType != String && arg.valueType != RawString) {
+		return "", false
+	}
+
+	var text, isText = arg.value.(string)
+	if !isText || strings.Contains(text, "{") {
+		return "", false
+	}
+
+	var names []string
+	for name, number := range choices {
+		if strings.EqualFold(name, text) {
+			return strconv.Itoa(number), true
+		}
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+	exit(fmt.Sprintf("'%s' is not one of the choices for this action. Choose one of: %s", text, strings.Join(names, ", ")))
+
+	return "", false
+}
+
+// linkEnumerationChoices finds the choices of the action that produced a variable, if that action has any.
+func linkEnumerationChoices(v varValue) map[string]int {
+	var identifier, isIdentifier = v.value.(string)
+	if !isIdentifier {
+		return nil
+	}
+
+	var variable, found = variables[identifier]
+	if !found || variable.valueType != Action {
+		return nil
+	}
+
+	var a, isAction = variable.value.(action)
+	if !isAction || a.def == nil {
+		return nil
+	}
+
+	return a.def.linkEnumeration
+}
 
 // inputEffectiveType resolves a conditional's left-hand variable to its concrete type,
 // which determines which plist key the comparison value is written into.
@@ -1039,7 +1103,11 @@ func makeConditions(wfConditions *WFConditions) WFContentPredicateTableTemplate 
 		}
 
 		if len(condition.arguments) > 1 {
-			conditionalParameter(&conditionParam, condition.arguments[1], inputType)
+			if choice, isChoice := conditionalLinkEnumeration(conditionCode, condition.arguments[0].value.(varValue), condition.arguments[1]); isChoice {
+				conditionParam.WFLinkEnumeration = choice
+			} else {
+				conditionalParameter(&conditionParam, condition.arguments[1], inputType)
+			}
 		}
 		if len(condition.arguments) > 2 {
 			conditionalParameter(&conditionParam, condition.arguments[2], inputType)

@@ -29,13 +29,18 @@ const (
 var code strings.Builder
 var specialCharsRegex *regexp.Regexp
 
+// controlFlowNames maps a control flow GroupingIdentifier to the constant name its result is referenced by.
+var controlFlowNames map[string]string
+
 func decompile(b []byte) {
 	var _, marshalIndexedErr = plist.Unmarshal(b, &shortcut)
 	handle(marshalIndexedErr)
 
 	variables = make(map[string]varValue)
 	uuids = make(map[string]string)
-	controlFlowGroups = make(map[int]controlFlowGroup)
+	varOutputNames = make(map[string]string)
+	varInputCounts = make(map[string]int)
+	controlFlowNames = make(map[string]string)
 
 	basename = strings.ReplaceAll(basename, " ", "_")
 	outputPath = getOutputPath(basename + ".cherri")
@@ -84,37 +89,26 @@ func mapIdentifiers() {
 	}
 }
 
+// mapControlFlowOutputs records which control flow groups have their result referenced later, keyed by the
+// group's GroupingIdentifier. Positional matching drifts out of step as soon as one group is unnamed.
 func mapControlFlowOutputs() {
 	for _, action := range shortcut.WFWorkflowActions {
 		switch action.WFWorkflowActionIdentifier {
-		case "is.workflow.actions.conditional":
-			fallthrough
-		case "is.workflow.actions.choosefrommenu":
-			fallthrough
-		case "is.workflow.actions.repeat.count":
-			fallthrough
-		case "is.workflow.actions.repeat.each":
+		case "is.workflow.actions.conditional", "is.workflow.actions.choosefrommenu", "is.workflow.actions.repeat.count", "is.workflow.actions.repeat.each":
 			var params = action.WFWorkflowActionParameters
-			if params["WFControlFlowMode"].(uint64) != endStatement {
+			var mode, modeOK = params["WFControlFlowMode"].(uint64)
+			if !modeOK || mode != endStatement {
 				continue
 			}
 
-			var groupName string
-			if params["UUID"] != nil {
-				var endingUUID = params["UUID"].(string)
-				if uuids[endingUUID] != "" {
-					groupName = uuids[endingUUID]
-				}
+			var endingUUID, uuidOK = params["UUID"].(string)
+			var grouping, groupingOK = params["GroupingIdentifier"].(string)
+			if !uuidOK || !groupingOK || uuids[endingUUID] == "" {
+				continue
 			}
-
-			controlFlowGroups[groupingIdx] = controlFlowGroup{
-				groupType:  Conditional,
-				identifier: groupName,
-			}
-			groupingIdx++
+			controlFlowNames[grouping] = uuids[endingUUID]
 		}
 	}
-	groupingIdx = 0
 }
 
 // Map out variables in the Shortcut and their UUIDs for later checks.
@@ -132,6 +126,12 @@ func mapVariables() {
 			if action.WFWorkflowActionParameters["WFInput"] != nil {
 				var wfInput WFInput
 				mapToStruct(action.WFWorkflowActionParameters["WFInput"], &wfInput)
+				if wfInput.Value.OutputUUID != "" {
+					varInputCounts[wfInput.Value.OutputUUID]++
+					if wfInput.Value.OutputName != "" {
+						varOutputNames[wfInput.Value.OutputUUID] = wfInput.Value.OutputName
+					}
+				}
 				if _, found := uuids[wfInput.Value.OutputUUID]; !found {
 					varUUIDs = append(varUUIDs, wfInput.Value.OutputUUID)
 				}
@@ -427,6 +427,45 @@ func decompileActions() {
 var varUUIDs []string
 var constUUIDs []string
 
+// varOutputNames is what the Shortcuts app called an action's output, keyed by the action's UUID, and
+// varInputCounts is how many Set Variable actions read that output. Both come from the Set Variable inputs.
+var varOutputNames map[string]string
+var varInputCounts map[string]int
+
+// readsOutputNext reports whether the very next action is the only Set Variable that reads this action's output.
+// Only then can the action be written as the variable's value (@name = action()). Otherwise the code would be held
+// while other actions run, and overwritten before the variable ever used it.
+func readsOutputNext(uuid string) bool {
+	if varInputCounts[uuid] != 1 || actionIndex+1 >= len(shortcut.WFWorkflowActions) {
+		return false
+	}
+
+	var next = peekActions(1)
+	if next.WFWorkflowActionIdentifier != SetVariableIdentifier && next.WFWorkflowActionIdentifier != AppendVariableIdentifier {
+		return false
+	}
+	if next.WFWorkflowActionParameters["WFInput"] == nil {
+		return false
+	}
+
+	var wfInput WFInput
+	mapToStruct(next.WFWorkflowActionParameters["WFInput"], &wfInput)
+
+	return wfInput.Value.OutputUUID == uuid
+}
+
+// nameVariableInput gives an output that a Set Variable reads a constant of its own, so the Set Variable can refer
+// to it by name. The Shortcuts app doesn't name most outputs, and the decompiler only knew names it had already seen.
+func nameVariableInput(uuid string) {
+	varUUIDs = slices.DeleteFunc(varUUIDs, func(u string) bool { return u == uuid })
+
+	var name = varOutputNames[uuid]
+	if name == "" {
+		name = "Output"
+	}
+	mapUUID(uuid, name)
+}
+
 // checkConstantLiteral determines if action should be written out on a new line as a constant and clear the current variable value.
 func checkConstantLiteral(action *ShortcutAction) {
 	if _, found := action.WFWorkflowActionParameters[UUID]; !found {
@@ -434,7 +473,10 @@ func checkConstantLiteral(action *ShortcutAction) {
 	}
 	var actionUUID = action.WFWorkflowActionParameters[UUID].(string)
 	if slices.Contains(varUUIDs, actionUUID) && !slices.Contains(constUUIDs, actionUUID) {
-		return
+		if readsOutputNext(actionUUID) {
+			return
+		}
+		nameVariableInput(actionUUID)
 	}
 	if outputName, found := uuids[actionUUID]; found {
 		newCodeLine(fmt.Sprintf("const %s = ", outputName))
@@ -460,11 +502,10 @@ func makeConstantLiteral(action *ShortcutAction) {
 func decompComment(action *ShortcutAction) {
 	var commentText = action.WFWorkflowActionParameters["WFCommentActionText"].(string)
 	if args.Using("comments") {
-		if strings.Contains(commentText, "\n") {
-			newCodeLine(fmt.Sprintf("comment('\n%s\n')\n\n", commentText))
-		} else {
-			newCodeLine(fmt.Sprintf("comment('%s')\n", commentText))
-		}
+		// A '//' comment is code-only and never reaches the compiled Shortcut, so the comment action has to be written as
+		// comment() to survive a round trip. Quotes need escaping inside a raw string, and line breaks are kept as they are.
+		newCodeLine(fmt.Sprintf("comment('%s')\n", strings.ReplaceAll(commentText, "'", "\\'")))
+		return
 	}
 
 	if strings.Contains(commentText, "\n") {
@@ -482,14 +523,69 @@ var decompilingText = false
 
 func decompTextValue(action *ShortcutAction) {
 	decompilingText = true
-	currentVariableValue = decompValue(action.WFWorkflowActionParameters["WFTextActionText"])
-	if currentVariableValue == "" {
-		currentVariableValue = "\"\""
+	currentVariableValue = fmt.Sprintf("\"%s\"", decompTextContents(action.WFWorkflowActionParameters["WFTextActionText"]))
+	if endsBranch() && !hasNamedOutput(action) {
+		// The last action of a branch is that branch's result, even though nothing reads it by name. Dropping it
+		// as an unused literal would leave the branch (and the If/Menu result) empty.
+		newCodeLine(fmt.Sprintf("text(%s)\n", currentVariableValue))
+		currentVariableValue = ""
 	} else {
-		currentVariableValue = fmt.Sprintf("\"%s\"", escapeString(strings.Trim(currentVariableValue, "\"")))
+		checkConstantLiteral(action)
 	}
-	checkConstantLiteral(action)
 	decompilingText = false
+}
+
+// endsBranch reports whether the current action is the last one before a control flow part or end.
+func endsBranch() bool {
+	if actionIndex+1 >= len(shortcut.WFWorkflowActions) {
+		return false
+	}
+
+	var next = peekActions(1)
+	switch actionIdentifierEnd(next.WFWorkflowActionIdentifier) {
+	case "conditional", "repeat.each", "repeat.count", "choosefrommenu":
+		var mode, _ = next.WFWorkflowActionParameters["WFControlFlowMode"].(uint64)
+		return mode == endStatement || mode == statementPart
+	}
+
+	return false
+}
+
+func hasNamedOutput(action *ShortcutAction) bool {
+	var actionUUID, found = action.WFWorkflowActionParameters[UUID].(string)
+	if !found {
+		return false
+	}
+	var _, named = uuids[actionUUID]
+
+	return named
+}
+
+// decompTextContents returns the text of a Text action escaped for a double-quoted string, escaping it exactly once.
+// decompValue already escapes plain strings and strings with variables in them, so escaping its result again turned
+// every quote into \\" and made the code unparseable. Trimming quotes off the ends would also eat quotes that belong
+// to the text, so plain strings are escaped directly instead.
+func decompTextContents(value any) string {
+	switch text := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return escapeString(text)
+	case map[string]interface{}:
+		var contents = decompValue(text)
+		var token = text
+		if inner, ok := text["Value"].(map[string]interface{}); ok {
+			token = inner
+		}
+		// A token string with nothing in it to look up comes back as the bare string, still unescaped.
+		if token["attachmentsByRange"] == nil && token["Aggrandizements"] == nil {
+			return escapeString(contents)
+		}
+
+		return contents
+	}
+
+	return escapeString(strings.Trim(decompValue(value), "\""))
 }
 
 func decompNumberValue(action *ShortcutAction) (nonLiteral bool) {
@@ -626,10 +722,9 @@ func checkControlFlowOutput(action *ShortcutAction) bool {
 		fallthrough
 	case "is.workflow.actions.repeat.each":
 		if action.WFWorkflowActionParameters["WFControlFlowMode"].(uint64) == startStatement {
-			var group = controlFlowGroups[groupingIdx]
-			if group.identifier != "" {
-				newCodeLine(fmt.Sprintf("const %s = ", group.identifier))
-				groupingIdx++
+			var grouping, _ = action.WFWorkflowActionParameters["GroupingIdentifier"].(string)
+			if name := controlFlowNames[grouping]; name != "" {
+				newCodeLine(fmt.Sprintf("const %s = ", name))
 				return true
 			}
 		}
@@ -685,6 +780,20 @@ func decompMenu(action *ShortcutAction) {
 		tabLevel--
 		newCodeLine("}\n")
 	}
+}
+
+// decompVariableReference names a Type "Variable" reference. Repeat Index and Repeat Item are built-in magic
+// variables that Cherri exposes as globals, so they take no @ prefix and are not user-defined variables.
+func decompVariableReference(name string) string {
+	switch name {
+	case "Repeat Index":
+		return "RepeatIndex"
+	case "Repeat Item":
+		return "RepeatItem"
+	}
+
+	sanitizeIdentifier(&name)
+	return "@" + name
 }
 
 func decompRepeat(action *ShortcutAction) {
@@ -787,7 +896,9 @@ func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
 
 	code.WriteString(fmt.Sprintf(" %s ", conditionalOperator))
 
-	if condition["WFNumberValue"] != nil && condition["WFNumberValue"] != "" {
+	if choice, isChoice := decompLinkEnumeration(condition); isChoice {
+		code.WriteString(decompValue(choice))
+	} else if condition["WFNumberValue"] != nil && condition["WFNumberValue"] != "" {
 		if reflect.TypeOf(condition["WFNumberValue"]).Kind() == reflect.String {
 			var numberValue, convErr = strconv.Atoi(condition["WFNumberValue"].(string))
 			handle(convErr)
@@ -797,7 +908,89 @@ func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
 		}
 	} else if _, foundStr := condition["WFConditionalActionString"]; foundStr {
 		code.WriteString(decompValue(condition["WFConditionalActionString"]))
+	} else {
+		// The Shortcuts app stores nothing when a comparison was left without a value, which means an empty one.
+		code.WriteString("\"\"")
 	}
+}
+
+// decompLinkEnumeration turns the number Shortcuts stores for an action's fixed choice back into its name.
+// Without it the comparison decompiles as an empty string, because the app stores no text for these.
+func decompLinkEnumeration(condition map[string]interface{}) (string, bool) {
+	var stored, hasChoice = condition["WFLinkEnumeration"]
+	if !hasChoice {
+		return "", false
+	}
+
+	var number int
+	switch n := stored.(type) {
+	case string:
+		var convErr error
+		number, convErr = strconv.Atoi(n)
+		if convErr != nil {
+			return "", false
+		}
+	case uint64:
+		number = int(n)
+	default:
+		return "", false
+	}
+
+	var input, isInput = condition["WFInput"].(map[string]interface{})
+	if !isInput {
+		return "", false
+	}
+	var wrapper, isWrapper = input["Variable"].(map[string]interface{})
+	if !isWrapper {
+		return "", false
+	}
+	var value, isValue = wrapper["Value"].(map[string]interface{})
+	if !isValue {
+		return "", false
+	}
+	var outputUUID, hasUUID = value["OutputUUID"].(string)
+	if !hasUUID {
+		return "", false
+	}
+
+	for _, source := range shortcut.WFWorkflowActions {
+		if uuid, _ := source.WFWorkflowActionParameters["UUID"].(string); uuid != outputUUID {
+			continue
+		}
+
+		for call, definition := range actions {
+			if len(definition.linkEnumeration) == 0 || fullIdentifier(call, definition) != source.WFWorkflowActionIdentifier {
+				continue
+			}
+
+			for name, choice := range definition.linkEnumeration {
+				if choice == number {
+					return name, true
+				}
+			}
+		}
+	}
+
+	return "", false
+}
+
+// fullIdentifier is the identifier a definition is written to a Shortcut with.
+func fullIdentifier(call string, definition *actionDefinition) string {
+	if definition.overrideIdentifier != "" {
+		return definition.overrideIdentifier
+	}
+
+	var prefix = "is.workflow.actions"
+	if definition.appIdentifier != "" {
+		prefix = definition.appIdentifier
+	}
+
+	var identifier = definition.identifier
+	if identifier == "" {
+		identifier = strings.ToLower(call)
+	}
+
+	return prefix + "." + identifier
 }
 
 type DictionaryActionParameters struct {
@@ -955,10 +1148,7 @@ func decompValueObject(value map[string]interface{}) string {
 	switch value["Type"] {
 	case "Variable":
 		if _, found := value["VariableName"]; found {
-			var variableName = value["VariableName"].(string)
-			sanitizeIdentifier(&variableName)
-
-			return fmt.Sprintf("@%s", variableName)
+			return decompVariableReference(value["VariableName"].(string))
 		}
 
 		var variableValue = value["Variable"].(map[string]interface{})
@@ -1049,7 +1239,7 @@ func decompAttachmentString(attachmentString *string, attachments map[string]int
 				}
 			}
 		} else {
-			variableName = fmt.Sprintf("@%s", variableName)
+			variableName = decompVariableReference(attachment.VariableName)
 		}
 
 		if len(attachment.Aggrandizements) != 0 {
@@ -1174,6 +1364,14 @@ func checkOutputType(action *ShortcutAction) (isConstant bool, isVariableValue b
 		return
 	}
 	var uuid = action.WFWorkflowActionParameters[UUID].(string)
+	if slices.Contains(varUUIDs, uuid) && !slices.Contains(constUUIDs, uuid) {
+		if readsOutputNext(uuid) {
+			return false, true
+		}
+		nameVariableInput(uuid)
+
+		return true, false
+	}
 	if _, found := uuids[uuid]; !found {
 		return
 	}
@@ -1196,7 +1394,8 @@ func skipDecompAction(action *ShortcutAction) bool {
 		return true
 	}
 
-	if identifier == "nothing" {
+	// A trailing Nothing action has no next action to peek at.
+	if identifier == "nothing" && actionIndex+1 < len(shortcut.WFWorkflowActions) {
 		var nextAction = peekActions(1)
 		var controlflowActionIdentifiers = []string{"conditional", "repeat.each", "repeat.count", "choosefrommenu"}
 		var nextActionIdentifier = actionIdentifierEnd(nextAction.WFWorkflowActionIdentifier)
@@ -1216,6 +1415,10 @@ func actionIdentifierEnd(identifier string) string {
 }
 
 func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actionDefinition, action *ShortcutAction) {
+	// Arguments are positional, so every one has to stay in its own slot. A parameter that is absent from the plist, or
+	// has no plist key of its own, used to be skipped outright and pulled all the later arguments one place to the
+	// left, into the wrong parameters. Gaps are now filled with nil, which skips an optional argument.
+	var arguments = make([]string, len(matchedAction.parameters))
 	for i, param := range matchedAction.parameters {
 		if param.key == "" {
 			continue
@@ -1236,14 +1439,20 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 			argValue = strings.Trim(argValue, "\"")
 		}
 
-		if argValue != "" {
-			if i == 0 {
-				actionCallCode.WriteString(argValue)
-			} else {
-				actionCallCode.WriteString(fmt.Sprintf(", %s", argValue))
-			}
+		arguments[i] = argValue
+	}
+
+	var last = len(arguments) - 1
+	for last >= 0 && arguments[last] == "" {
+		last--
+	}
+	for i := 0; i <= last; i++ {
+		if arguments[i] == "" {
+			arguments[i] = "nil"
 		}
 	}
+
+	actionCallCode.WriteString(strings.Join(arguments[:last+1], ", "))
 }
 
 func makeDefaultValue(param parameterDefinition) string {
@@ -1272,18 +1481,15 @@ func makeDefaultValue(param parameterDefinition) string {
 }
 
 func makeRawAction(action *ShortcutAction) string {
-	var paramsSize = len(action.WFWorkflowActionParameters)
-	var onlyUUIDParam = false
-	var onlyOutputNameParam = false
-	if paramsSize > 1 {
-		if _, found := action.WFWorkflowActionParameters[UUID]; found {
-			onlyUUIDParam = found
-		}
-		if _, found := action.WFWorkflowActionParameters["CustomOutputName"]; found {
-			onlyOutputNameParam = found
+	// Only the UUID and output name mean there is nothing to write. Checking that both keys exist, without counting
+	// what else the action has, dropped every real parameter (like AppIntentDescriptor) from actions that had both.
+	var realParams = 0
+	for key := range action.WFWorkflowActionParameters {
+		if key != UUID && key != "CustomOutputName" {
+			realParams++
 		}
 	}
-	if paramsSize == 0 || (onlyUUIDParam && onlyOutputNameParam) {
+	if realParams == 0 {
 		return fmt.Sprintf("rawAction(\"%s\")", action.WFWorkflowActionIdentifier)
 	}
 
@@ -1296,20 +1502,34 @@ func makeRawAction(action *ShortcutAction) string {
 	return fmt.Sprintf("rawAction(%s)", arguments)
 }
 
+// processRawParameters builds the parameters written into a rawAction call. It works on a copy: the action keeps its
+// UUID, because that decides whether the action is written as a constant, and deleting it here left later lines
+// referring to a constant that was never defined.
 func processRawParameters(params map[string]any) map[string]any {
+	var processed = make(map[string]any, len(params))
 	for key, value := range params {
 		if key == UUID || key == "CustomOutputName" {
-			delete(params, key)
+			continue
 		}
 
-		if reflect.TypeOf(value).Kind() == reflect.Map {
-			decompilingDictionary = true
-			params[key] = decompValueObject(value.(map[string]interface{}))
-			decompilingDictionary = false
+		// Shortcuts stores the descriptor of an app's action as a plain dictionary, not as a dictionary field value,
+		// so decompValueObject would flatten it to "" and the action would no longer load.
+		if key == appIntentDescriptorKey {
+			processed[key] = value
+			continue
 		}
+
+		if value != nil && reflect.TypeOf(value).Kind() == reflect.Map {
+			decompilingDictionary = true
+			processed[key] = decompValueObject(value.(map[string]interface{}))
+			decompilingDictionary = false
+			continue
+		}
+
+		processed[key] = value
 	}
 
-	return params
+	return processed
 }
 
 func matchAction(action *ShortcutAction) (name string, definition actionDefinition) {
@@ -1330,7 +1550,8 @@ func matchAction(action *ShortcutAction) (name string, definition actionDefiniti
 		definition = *def
 		name = call
 
-		if splitActions, found := identifierMap[identifier]; found {
+		// mapSplitActions stores its keys lowercased, so an identifier with capitals (Apple's App Intents, like SetSilentModeAction) never found its look-alikes and got a random one.
+		if splitActions, found := identifierMap[strings.ToLower(identifier)]; found {
 			matchSplitAction(&splitActions, action.WFWorkflowActionParameters, &name, &definition)
 			if name != "run" && name != "runSelf" {
 				return
@@ -1373,6 +1594,10 @@ func matchSplitAction(splitActions *[]actionValue, parameters map[string]any, id
 		}
 	}
 
+	if !hasDefaultAction {
+		preferNonMacAction(splitActions, identifier, definition)
+	}
+
 	var matches = getSplitActionMatches(splitActions, parameters)
 
 	if len(matches) == 0 {
@@ -1393,6 +1618,13 @@ func matchSplitAction(splitActions *[]actionValue, parameters map[string]any, id
 	}
 
 	if !competingMatches(matches) {
+		// One look-alike whose fixed value agrees with the shortcut while every other one has nothing in common with it is decisive,
+		// even with a single key (Flashlight's On and Off differ by just "state").
+		if len(matches) == 1 && matches[0].values == 1 {
+			*identifier = matches[0].action.identifier
+			*definition = *matches[0].action.definition
+			return
+		}
 		if args.Using("debug") {
 			fmt.Println("matches are not competing! using default")
 		}
@@ -1402,6 +1634,22 @@ func matchSplitAction(splitActions *[]actionValue, parameters map[string]any, id
 	var matchedAction = matches[0]
 	*identifier = matchedAction.action.identifier
 	*definition = *matchedAction.action.definition
+}
+
+// preferNonMacAction settles look-alikes that no parameter can tell apart. Take Screenshot exists for iOS and macOS under one
+// identifier, and the app loads every standard action at once, so without this the pick followed map order and Brigham's iPhone
+// shortcut imported as the macOS action it can't compile. Only actions that write the same identifier are considered.
+func preferNonMacAction(splitActions *[]actionValue, identifier *string, definition *actionDefinition) {
+	var wanted = fullIdentifier(*identifier, definition)
+	for _, candidate := range *splitActions {
+		if candidate.definition.macOnly || fullIdentifier(candidate.identifier, candidate.definition) != wanted {
+			continue
+		}
+
+		*identifier = candidate.identifier
+		*definition = *candidate.definition
+		return
+	}
 }
 
 func getSplitActionMatches(splitActions *[]actionValue, parameters map[string]any) (matches []actionMatch) {
@@ -1448,6 +1696,13 @@ func scoreActionMatch(splitAction actionValue, splitActionParams []parameterDefi
 	var splitActionAddParams []parameterDefinition
 	if splitAction.definition.appendParamsFunc != nil {
 		for key, value := range splitAction.definition.appendParamsFunc([]actionArgument{}) {
+			// A fixed value that contradicts the shortcut rules the action out. Counting the key as a partial match let Toggle Silent Mode
+			// (which Shortcuts leaves a stray state value on) lose to Turn On, which has one more key in common.
+			if found, isPlain := parameters[key], reflect.TypeOf(value).Comparable(); isPlain && found != nil && found != value {
+				if reflect.TypeOf(found).Kind() != reflect.Map {
+					return 0, 0
+				}
+			}
 			splitActionAddParams = append(splitActionAddParams, parameterDefinition{
 				key:          key,
 				defaultValue: value,

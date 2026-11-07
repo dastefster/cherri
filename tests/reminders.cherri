@@ -35,4 +35,9 @@ if @runActions == "yes" {
     getReminderDetail(ShortcutInput, "Last Modified Date")
 }
 
+// Open Reminders List, with and without a list passed in
+openRemindersList()
+@remindersList = "Shopping"
+openRemindersList(@remindersList)
+
 show("✅ All tests passed")

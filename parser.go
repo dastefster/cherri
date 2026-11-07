@@ -1398,6 +1398,13 @@ func checkConditionalTypes(conditional *tokenType, variableType tokenType, value
 		variableType = Integer
 	}
 
+	// A generic variable, or an action with no declared output type, could hold anything. Shortcuts settles that when
+	// it runs, so only a type that is definitely wrong for the comparison is an error. Decompiled shortcuts compare
+	// action results like this all the time.
+	if variableType == Variable || variableType == "" {
+		return
+	}
+
 	if len(allowedConditionalTypes[*conditional]) != 0 && !slices.Contains(allowedConditionalTypes[*conditional], variableType) {
 		parserError(
 			fmt.Sprintf("Invalid type '%s' for conditional '%s'\nAllowed types: %s",

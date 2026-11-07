@@ -33,8 +33,16 @@ func defineRawAction() {
 	}
 }
 
+// appIntentDescriptorKey is the parameter that tells Shortcuts which app's action a raw action is.
+const appIntentDescriptorKey = "AppIntentDescriptor"
+
 func handleRawParams(params map[string]any) {
 	for key, value := range params {
+		// Shortcuts reads the descriptor as a plain dictionary. Converting it to the dictionary field format used for
+		// other nested values makes Shortcuts (and its own signing tool) reject the action.
+		if _, plain := value.(map[string]any); plain && key == appIntentDescriptorKey {
+			continue
+		}
 		params[key] = normalizeRawActionParamValue(value)
 	}
 }

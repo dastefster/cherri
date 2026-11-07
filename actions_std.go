@@ -50,6 +50,18 @@ var setMultitaskingModeIntent = appIntent{
 	appIntentIdentifier: "SetMultitaskingModeAction",
 }
 
+var getOrientationIntent = appIntent{
+	name:                "ShortcutsActions",
+	bundleIdentifier:    "com.apple.ShortcutsActions",
+	appIntentIdentifier: "GetOrientationAction",
+}
+
+var setSilentModeIntent = appIntent{
+	name:                "ShortcutsActions",
+	bundleIdentifier:    "com.apple.ShortcutsActions",
+	appIntentIdentifier: "SetSilentModeAction",
+}
+
 // actions is the data structure that determines every action the compiler knows about.
 // The key determines the identifier of the identifier that must be used in the syntax, it's value defines its behavior, etc. using an actionDefinition.
 var actions = map[string]*actionDefinition{
@@ -736,7 +748,7 @@ var actions = map[string]*actionDefinition{
 			},
 			{
 				name:         "multiline",
-				validType:    String,
+				validType:    Bool,
 				key:          "WFAllowsMultilineText",
 				optional:     true,
 				defaultValue: true,
@@ -1558,6 +1570,126 @@ var actions = map[string]*actionDefinition{
 			"Mode": "Set",
 		},
 	},
+	"getOrientation": {
+		doc: selfDoc{
+			title:       "Get Orientation",
+			description: "Get the current orientation of the device. Compare it in an 'if' against Portrait, Portrait Upside Down, Landscape Left, Landscape Right, Face Up, Face Down or Unknown.",
+			category:    "device",
+			subcategory: "Device",
+		},
+		appIdentifier: "com.apple.ShortcutsActions",
+		identifier:    "GetOrientationAction",
+		appIntent:     getOrientationIntent,
+		outputType:    String,
+		outputName:    "GetOrientation",
+		// Shortcuts keeps these choices as numbers, not text, so an 'if' has to write the number.
+		linkEnumeration: map[string]int{
+			"Portrait":             0,
+			"Portrait Upside Down": 1,
+			"Landscape Left":       2,
+			"Landscape Right":      3,
+			"Face Up":              4,
+			"Face Down":            5,
+			"Unknown":              6,
+		},
+	},
+	"flashlightOn": {
+		doc: selfDoc{
+			title:       "Turn On Flashlight",
+			description: "Turn on the flashlight on the device, optionally at a brightness from 0 to 1.",
+			category:    "device",
+			subcategory: "Device",
+		},
+		identifier: "flashlight",
+		nonMacOnly: true,
+		parameters: []parameterDefinition{
+			{name: "brightness", validType: Float, key: "WFFlashlightLevel", optional: true},
+		},
+		// appendParamsFunc, not appendParams: the decompiler tells the three apart by scoring this map, and only reads the func.
+		// Shortcuts stores these as integers; the DSL wrote floats, which the app showed as the wrong setting.
+		appendParamsFunc: func(args []actionArgument) map[string]any {
+			return map[string]any{"state": uint64(1)}
+		},
+	},
+	"flashlightOff": {
+		doc: selfDoc{
+			title:       "Turn Off Flashlight",
+			description: "Turn off the flashlight on the device.",
+			category:    "device",
+			subcategory: "Device",
+		},
+		identifier: "flashlight",
+		nonMacOnly: true,
+		// appendParamsFunc, not appendParams: the decompiler tells the three apart by scoring this map, and only reads the func.
+		// Shortcuts stores these as integers; the DSL wrote floats, which the app showed as the wrong setting.
+		appendParamsFunc: func(args []actionArgument) map[string]any {
+			return map[string]any{"state": uint64(0)}
+		},
+	},
+	"toggleFlashlight": {
+		doc: selfDoc{
+			title:       "Toggle Flashlight",
+			description: "Toggle the flashlight on the device.",
+			category:    "device",
+			subcategory: "Device",
+		},
+		identifier: "flashlight",
+		nonMacOnly: true,
+		parameters: []parameterDefinition{
+			{name: "brightness", validType: Float, key: "WFFlashlightLevel", optional: true},
+		},
+		// appendParamsFunc, not appendParams: the decompiler tells the three apart by scoring this map, and only reads the func.
+		// Shortcuts stores these as integers; the DSL wrote floats, which the app showed as the wrong setting.
+		appendParamsFunc: func(args []actionArgument) map[string]any {
+			return map[string]any{"operation": "toggle"}
+		},
+		defaultAction: true,
+	},
+	"silentModeOn": {
+		doc: selfDoc{
+			title:       "Turn Silent Mode On",
+			description: "Turn the ringer's silent mode on.",
+			category:    "settings",
+			subcategory: "Sound",
+		},
+		appIdentifier: "com.apple.ShortcutsActions",
+		identifier:    "SetSilentModeAction",
+		appIntent:     setSilentModeIntent,
+		// appendParamsFunc, not appendParams: the decompiler tells these three apart by scoring this map, and only reads the func.
+		appendParamsFunc: func(args []actionArgument) map[string]any {
+			return map[string]any{"operation": "turn", "state": uint64(1)}
+		},
+	},
+	"silentModeOff": {
+		doc: selfDoc{
+			title:       "Turn Silent Mode Off",
+			description: "Turn the ringer's silent mode off.",
+			category:    "settings",
+			subcategory: "Sound",
+		},
+		appIdentifier: "com.apple.ShortcutsActions",
+		identifier:    "SetSilentModeAction",
+		appIntent:     setSilentModeIntent,
+		appendParamsFunc: func(args []actionArgument) map[string]any {
+			return map[string]any{"operation": "turn", "state": uint64(0)}
+		},
+	},
+	"toggleSilentMode": {
+		doc: selfDoc{
+			title:       "Toggle Silent Mode",
+			description: "Turn the ringer's silent mode on if it is off, or off if it is on.",
+			category:    "settings",
+			subcategory: "Sound",
+		},
+		appIdentifier: "com.apple.ShortcutsActions",
+		identifier:    "SetSilentModeAction",
+		appIntent:     setSilentModeIntent,
+		// Toggle matches on one setting only, which the decompiler does not treat as a decisive match, so it needs to be the fallback.
+		defaultAction: true,
+		appendParamsFunc: func(args []actionArgument) map[string]any {
+			return map[string]any{"operation": "toggle"}
+		},
+	},
 	"setWindowedMultitasking": {
 		doc: selfDoc{
 			title:       "Set Windowed Multitasking Mode",
@@ -1910,7 +2042,18 @@ func checkMissingStandardInclude(identifier *string, parsing bool) {
 		}
 	}
 
+	// A few actions share one identifier between iOS and macOS (Take Screenshot). The first category that defines it wins, and the
+	// macOS one comes before media alphabetically, so an iPhone shortcut would import as a macOS action it can't compile with.
+	// Shortcuts are far more often made for iOS, so macOS goes last when searching for an include.
+	var searchOrder []string
 	for _, actionInclude := range actionIncludes {
+		if actionInclude != "mac" {
+			searchOrder = append(searchOrder, actionInclude)
+		}
+	}
+	searchOrder = append(searchOrder, "mac")
+
+	for _, actionInclude := range searchOrder {
 		if slices.Contains(included, fmt.Sprintf("actions/%s", actionInclude)) {
 			continue
 		}

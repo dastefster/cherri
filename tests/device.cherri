@@ -1,0 +1,22 @@
+// compile-only: changes the phone's silent mode and has no result to assert
+// Silent Mode carries an AppIntentDescriptor and shares one identifier across three actions; the output must match the plists Shortcuts itself writes.
+silentModeOn()
+silentModeOff()
+toggleSilentMode()
+
+// Choices of an action are stored as numbers, so each of these has to compile to WFLinkEnumeration.
+const orientation = getOrientation()
+if orientation == "Face Up" {
+    nothing()
+}
+if orientation != "Landscape Left" {
+    nothing()
+}
+
+// Flashlight modes are stored as integers by Shortcuts, so the three actions must stay distinguishable.
+toggleFlashlight()
+flashlightOn()
+flashlightOn(0.5)
+flashlightOff()
+
+show("✅ All tests passed")

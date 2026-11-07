@@ -96,6 +96,7 @@ type actionDefinition struct {
 	appendParamsFunc   paramsFunc     // appendParamsFunc allows for adding additional parameters based on the provided arguments without disabling automatic handling.
 	decomp             func(action *ShortcutAction) (arguments []string)
 	appIntent          appIntent
+	linkEnumeration    map[string]int // linkEnumeration lists the fixed choices an 'if' can compare this action's result against (like Face Up for Get Orientation), by name, with the number Shortcuts stores for each.
 	outputType         tokenType
 	outputName         string // outputName is the human-readable output label the app itself declares (shown on the magic variable chip), used in place of the generic title-cased action name when set.
 	defaultAction      bool   // Default action for this identifier during decompilation.
@@ -444,7 +445,7 @@ func typeCheck(param *parameterDefinition, argument *actionArgument) {
 			return
 		}
 		if argValueType != param.validType && param.validType != Variable && getVar.variableType != Ask {
-			if argValueType == Date && param.validType == String {
+			if param.validType == String && convertsToText(argValueType) {
 				return
 			}
 			if argValueType == Float && param.validType == Integer {
@@ -479,16 +480,30 @@ func typeCheck(param *parameterDefinition, argument *actionArgument) {
 	}
 }
 
+// convertsToText reports whether the Shortcuts app turns a value of this type into text by itself when it lands in a
+// text argument. Imported shortcuts lean on that all the time, for example showing a dictionary in an alert, so the
+// compiler has to accept it or the decompiled code can't be compiled again.
+func convertsToText(valueType tokenType) bool {
+	switch valueType {
+	case Date, Integer, Float, Bool, Arr, Dict:
+		return true
+	}
+
+	return false
+}
+
 // validActionOutput checks the output of an action in the case that the output has been assigned to a variable.
 func validActionOutput(param *parameterDefinition, value any) {
 	var actionIdent = value.(action).ident
 	if action, found := actions[actionIdent]; found {
 		var actionOutputType = action.outputType
-		if actionOutputType == "" {
+		// A variable output is Shortcuts' generic pass-through type, so it fits any parameter. Decompiled
+		// shortcuts rely on this: the Shortcuts app freely feeds such an output straight into a text argument.
+		if actionOutputType == "" || actionOutputType == Variable {
 			return
 		}
 		if actionOutputType != param.validType && param.validType != Variable {
-			if actionOutputType == Date && param.validType == String {
+			if param.validType == String && convertsToText(actionOutputType) {
 				return
 			}
 			parserError(fmt.Sprintf("Invalid variable value of action '%v' (%s) for argument '%s' (%s).\n%s",
