@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Action List
-// v0.0.4 BUILD 2026-11-23 09:30
+// v0.0.5 BUILD 2026-11-23 14:50
 // Reads the actions out of a downloaded shortcut file so the person can pick some to copy. Names each action, works out indentation and control-flow blocks, and finds which other actions a selection depends on, so a paste never lands with a broken variable link. Pure Foundation, no UI.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -324,6 +324,9 @@ private nonisolated func describe(identifier: String, mode: Int?, params: [Strin
         return ("Add to Variable", "x.squareroot", nil)
     case "is.workflow.actions.getvariable":
         return ("Get Variable", "x.squareroot", nil)
+    case "is.workflow.actions.base64encode":
+        // Encode and Decode share one identifier, and Encode is the default, so it's stored with no mode at all. The catalog can only hold one title per identifier, so the mode decides.
+        return (params["WFEncodeMode"] as? String == "Decode" ? "Base 64 Decode" : "Base 64 Encode", "square.grid.2x2", nil)
     case "is.workflow.actions.gettext":
         return (titles[identifier] ?? "Text", "text.alignleft", nil)
     case "is.workflow.actions.comment":
