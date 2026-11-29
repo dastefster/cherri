@@ -1,6 +1,6 @@
 // ===================================
 // Selection Extractor
-// v0.0.2 BUILD 2026-11-29 16:48
+// v0.0.3 BUILD 2026-11-29 16:58
 // Turns a selection of Cherri code into Shortcuts actions ready for the clipboard, pulling in the declarations above it that the selection depends on.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -40,56 +40,6 @@ nonisolated enum SelectionError: Error, Equatable {
         case .missingDeclaration(let name): return "Couldn't find where \(name) is defined above your selection."
         case .loopVariable(let name): return "\(name) comes from a loop around your selection. Select the whole loop."
         case .compile(let text): return text
-        }
-    }
-}
-
-// ===================================
-// NESTING
-// ===================================
-
-/// Counts open braces and brackets while skipping strings and comments, because `{@name}` inside a string is not a block.
-/// The compiler can't be trusted to catch this: a Repeat missing its closing brace compiles without any error.
-private nonisolated struct Nesting {
-    var depth = 0
-    var inBlockComment = false
-    var dipped = false
-
-    mutating func feed(_ line: String) {
-        let chars = Array(line)
-        var index = 0
-        var quote: Character?
-
-        while index < chars.count {
-            let char = chars[index]
-            let next: Character? = index + 1 < chars.count ? chars[index + 1] : nil
-
-            if inBlockComment {
-                if char == "*", next == "/" {
-                    inBlockComment = false
-                    index += 1
-                }
-            } else if let open = quote {
-                if char == "\\" {
-                    index += 1
-                } else if char == open {
-                    quote = nil
-                }
-            } else if char == "\"" || char == "'" {
-                quote = char
-            } else if char == "/", next == "/" {
-                return
-            } else if char == "/", next == "*" {
-                inBlockComment = true
-                index += 1
-            } else if char == "{" || char == "[" {
-                depth += 1
-            } else if char == "}" || char == "]" {
-                depth -= 1
-                if depth < 0 { dipped = true }
-            }
-
-            index += 1
         }
     }
 }

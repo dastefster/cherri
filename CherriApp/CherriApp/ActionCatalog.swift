@@ -1,6 +1,6 @@
  // ===================================
 // Action Catalog
-// v0.0.7 BUILD 2026-11-23 07:35
+// v0.0.8 BUILD 2026-11-29 17:20
 // Loads the list of every Cherri action from the embedded compiler, gives each a readable name, and turns an action into starter code to insert.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -87,6 +87,7 @@ extension CatalogAction {
             || displayName.lowercased().contains(query)
             || (ActionVariants.variant(for: name)?.alternate.lowercased().contains(query) ?? false)
             || VariableActions.aliases(for: name).contains { $0.contains(query) }
+            || ControlFlowActions.aliases(for: name).contains { $0.contains(query) }
             || (title ?? "").lowercased().contains(query)
             || (description ?? "").lowercased().contains(query)
     }
@@ -115,6 +116,11 @@ extension CatalogAction {
     var insertionText: String {
         // Set Variable and Add to Variable are syntax, so their starter code is a statement, not a call.
         if let statement = variableStatement(with: [:], takenNames: []) {
+            return statement.text
+        }
+
+        // Repeat and Repeat with Each are blocks, so their starter code is a whole block.
+        if let statement = controlFlowStatement(with: [:], takenNames: []) {
             return statement.text
         }
 

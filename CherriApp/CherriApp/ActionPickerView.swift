@@ -333,7 +333,7 @@ struct ActionPickerView: View {
 
         do {
             catalog = try await Task.detached(priority: .userInitiated) {
-                try ActionCatalog.load().addingVariableActions()
+                try ActionCatalog.load().addingControlFlowActions().addingVariableActions()
             }.value
         } catch {
             loadError = error.localizedDescription

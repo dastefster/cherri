@@ -1,6 +1,6 @@
 // ===================================
 // Variable Actions
-// v0.0.3 BUILD 2026-11-18 17:20
+// v0.0.4 BUILD 2026-11-29 17:20
 // Set Variable and Add to Variable for the action picker. In Cherri these are not actions you call but syntax (@name = value and @name += value), so the compiler's catalog does not list them. These hand-made entries sit in their own Variables section, appear in the picker, search and forms like any other action, and write the syntax.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -113,7 +113,7 @@ extension CatalogAction {
 
     // The picker row shows the call name for a real action, and the syntax for these.
     var listSubtitle: String {
-        VariableActions.syntax(for: name) ?? name
+        VariableActions.syntax(for: name) ?? ControlFlowActions.syntax(for: name) ?? name
     }
 
     // Cherri cannot compile text added to a variable that is set nowhere in the code, because it has nothing to tell it what kind of variable to add to. Stopping it here means the error never shows up later. A variable set only further down still compiles, so that is not blocked. An empty name is not blocked either, since it gets an editable placeholder.
