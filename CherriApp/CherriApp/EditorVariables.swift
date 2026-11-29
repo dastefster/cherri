@@ -1,6 +1,6 @@
 // ===================================
 // Editor Variables
-// v0.0.3 BUILD 2026-11-18 17:20
+// v0.0.4 BUILD 2026-11-29 17:05
 // Finds the variables the code in the editor declares, written the way Cherri needs them referenced, so the action form can offer them in a menu instead of making people type them.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -41,6 +41,43 @@ enum EditorVariables {
         }
 
         return names
+    }
+
+    // The loop variables the end of this code is inside of, innermost first. A loop's variable exists only between its braces, so code above the cursor that has already closed the loop does not count. Cherri wants them written with the @ in an argument (alert(@i)), the same as any other variable.
+    static func loopNames(in source: String) -> [String] {
+        guard let header = try? NSRegularExpression(pattern: #"^\s*(?:repeat\s+(\w+)\s+for\s|for\s+(\w+)\s+in\s)"#) else { return [] }
+
+        var nesting = Nesting()
+        var open: [(name: String, depth: Int)] = []
+
+        for line in source.components(separatedBy: "\n") {
+            let before = nesting.depth
+            nesting.feed(line)
+
+            while let last = open.last, last.depth > nesting.depth {
+                open.removeLast()
+            }
+
+            guard nesting.depth > before, !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
+
+            let range = NSRange(line.startIndex..., in: line)
+            guard let match = header.firstMatch(in: line, range: range) else { continue }
+
+            for group in 1...2 {
+                guard let nameRange = Range(match.range(at: group), in: line) else { continue }
+
+                // An underscore is how the decompiler names a loop whose variable nothing uses.
+                let name = String(line[nameRange])
+                if name != "_" { open.append((name, nesting.depth)) }
+            }
+        }
+
+        return open.reversed().map { "@" + $0.name }
+    }
+
+    // What a variable menu offers at the cursor: the loops it is inside of first, then everything declared above.
+    static func namesInScope(of codeAbove: String) -> [String] {
+        loopNames(in: codeAbove) + names(in: codeAbove)
     }
 
     // What a variable was last given, read from the line that set it: quotes mean text, a bracket a list, a digit a number. Nil when the line is something this cannot judge (an action call, say), so callers stay quiet instead of guessing.

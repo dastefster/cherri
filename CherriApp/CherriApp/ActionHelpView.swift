@@ -159,7 +159,7 @@ private struct ParamRow: View {
 extension CatalogAction {
     // Matches Cherri's own notation: ? marks an optional parameter and ... one that can be repeated.
     var signature: String {
-        if let syntax = VariableActions.syntax(for: name) {
+        if let syntax = VariableActions.syntax(for: name) ?? ControlFlowActions.syntax(for: name) {
             return syntax
         }
 

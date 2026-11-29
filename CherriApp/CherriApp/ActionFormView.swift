@@ -1,6 +1,6 @@
 // ===================================
 // Action Form
-// v0.0.20 BUILD 2026-11-18 17:20
+// v0.0.21 BUILD 2026-11-29 17:20
 // Fill-in form for one action: a field per parameter in plain words, a live preview of the Cherri call, and an Insert button that writes the call with nil in any skipped slot. A list slot, or any slot that can be repeated (List, Email Address, URL, ...), takes its items in rows like the Shortcuts app's List action. An action that returns something can be given a name, so later actions can use that result.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -26,7 +26,8 @@ struct ActionFormView: View {
     var body: some View {
         let variant = ActionVariants.variant(for: action.name)
         let taken = EditorVariables.names(in: source)
-        let preview = action.call(with: values, named: useAlternate ? variant?.alternate : nil, takenNames: taken, resultName: resultName)
+        // A loop inside a loop shouldn't reuse the outer one's counter, so the loops the cursor is inside count as taken for the new block.
+        let preview = action.call(with: values, named: useAlternate ? variant?.alternate : nil, takenNames: taken + EditorVariables.loopNames(in: codeAbove), resultName: resultName)
         let blockReason = action.blockReason(with: values, knownNames: taken)
         let warnings = action.warnings(with: values, codeAbove: codeAbove)
 
@@ -57,13 +58,14 @@ struct ActionFormView: View {
                         ParamField(
                             param: param,
                             value: binding(for: param),
-                            variables: EditorVariables.names(in: codeAbove),
+                            variables: EditorVariables.namesInScope(of: codeAbove),
                             listEntry: param.takesTypedList
                                 ? ListEntryBindings(mode: binding(forKey: "\(param.name)#mode"), items: binding(forKey: "\(param.name)#items"))
                                 : nil,
                             repeatItems: param.isRepeatingText ? binding(forKey: "\(param.name)#items") : nil,
                             valueKind: action.isVariableAction && param.name == "value" ? valueKindBinding : nil,
-                            nameChoices: action.isVariableAction && param.name == "name" ? mutableVariableNames : nil
+                            nameChoices: action.isVariableAction && param.name == "name" ? mutableVariableNames : nil,
+                            hint: action.isControlFlowAction ? ControlFlowActions.prompt(for: param.name) : nil
                         )
                     }
                 } header: {
@@ -94,7 +96,7 @@ struct ActionFormView: View {
                 }
 
                 Section {
-                    Text(preview.text)
+                    Text(preview.text.withoutCursorMarker)
                         .font(.system(.footnote, design: .monospaced))
                         .textSelection(.enabled)
                 } header: {
@@ -271,6 +273,8 @@ private struct ParamField: View {
     // Set Variable and Add to Variable: whether the value is typed as text, a number or a variable, and the variables the name can be picked from.
     var valueKind: Binding<String>?
     var nameChoices: [String]?
+    // Control Flow fields say what they take in their own words, because the generic hint for a variable slot would not mention plain numbers.
+    var hint: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -460,6 +464,10 @@ private struct ParamField: View {
             return "Default: \(defaultValue)"
         }
 
+        if let hint {
+            return hint
+        }
+
         if let valueKind {
             switch valueKind.wrappedValue {
             case "number":
@@ -490,7 +498,7 @@ private struct ParamField: View {
     }
 
     private var isNumeric: Bool {
-        param.type == "number" || param.type == "float" || valueKind?.wrappedValue == "number"
+        param.type == "number" || param.type == "float" || valueKind?.wrappedValue == "number" || (hint != nil && param.name == "times")
     }
 
     private var usesCode: Bool {
@@ -512,6 +520,11 @@ extension CatalogAction {
     func call(with entered: [String: String], named override: String? = nil, takenNames: [String] = [], resultName: String = "") -> (text: String, placeholders: Int) {
         // Set Variable and Add to Variable are Cherri syntax, not calls, so they write their own statement.
         if let statement = variableStatement(with: entered, takenNames: takenNames) {
+            return statement
+        }
+
+        // Repeat and Repeat with Each are blocks, so they write a whole block with the cursor marked inside it.
+        if let statement = controlFlowStatement(with: entered, takenNames: takenNames) {
             return statement
         }
 
@@ -567,7 +580,7 @@ extension CatalogAction {
     }
 
     // The compiler leaves most of its own actions without a declared return type (List is one), so the catalog cannot say which actions give something back. Offering the field everywhere is harmless because it is optional.
-    var canNameResult: Bool { !isVariableAction }
+    var canNameResult: Bool { !isVariableAction && !isControlFlowAction }
 
     // Only letters, digits and underscores make a name Cherri accepts, and a leading digit would not parse.
     static func cleanedResultName(_ typed: String) -> String {

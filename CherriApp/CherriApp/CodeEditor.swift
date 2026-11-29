@@ -1,6 +1,6 @@
 // ===================================
 // Code Editor
-// v0.0.13 BUILD 2026-11-29 16:40
+// v0.0.15 BUILD 2026-11-29 17:12
 // Cursor-aware text editor (a UIKit text view inside SwiftUI) so actions and values land where the cursor is, not at the end. A quick swipe down on the editor dismisses the keyboard. Undo and redo buttons ride above the keyboard and shaking the phone asks to undo, like everywhere else in iOS. The editor keeps its own undo history: a line, a paste or a picker insert is one step.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -30,7 +30,7 @@ final class EditorController {
         return current.substring(to: line.isEmpty ? lineRange.location : lineRange.upperBound)
     }
 
-    // A whole statement (an action call) goes on its own line below the cursor's line, so a tap mid-line never splits existing code.
+    // A whole statement (an action call) goes on its own line below the cursor's line, so a tap mid-line never splits existing code. It is indented to match the code around it: the same as the nearest line above, one step deeper when that line opens a block with a brace. A block can mark where the cursor should end up with the cursor marker.
     func insertStatement(_ text: String) {
         guard let textView else { return }
 
@@ -39,15 +39,95 @@ final class EditorController {
         let lineRange = current.lineRange(for: NSRange(location: location, length: 0))
         let line = current.substring(with: lineRange).trimmingCharacters(in: .whitespacesAndNewlines)
 
+        let indent = indentation(in: current, lineRange: lineRange, filling: line.isEmpty)
+        let (block, cursorOffset) = Self.indented(text, with: indent)
+
+        // A block leaves its empty body line holding just the indent. Inserting there takes that line over, so no line of stray spaces is left behind. A line with nothing on it at all keeps its old behavior and stays below as a blank line.
+        var trailing = 0
+        while trailing < lineRange.length, [10, 13].contains(current.character(at: lineRange.upperBound - 1 - trailing)) {
+            trailing += 1
+        }
+
+        let contentLength = lineRange.length - trailing
+        if line.isEmpty, contentLength > 0 {
+            replace(NSRange(location: lineRange.location, length: contentLength), with: block)
+
+            if let cursorOffset {
+                textView.selectedRange = NSRange(location: lineRange.location + cursorOffset, length: 0)
+            }
+            return
+        }
+
+        let insertAt: Int
+        var inserted = block + "\n"
+        var lead = 0
+
         if line.isEmpty {
             // A blank line is just filled in.
-            replace(NSRange(location: lineRange.location, length: 0), with: text + "\n")
+            insertAt = lineRange.location
         } else if lineRange.upperBound > 0 && current.character(at: lineRange.upperBound - 1) == 10 {
-            replace(NSRange(location: lineRange.upperBound, length: 0), with: text + "\n")
+            insertAt = lineRange.upperBound
         } else {
             // Last line with no trailing newline yet.
-            replace(NSRange(location: lineRange.upperBound, length: 0), with: "\n" + text + "\n")
+            insertAt = lineRange.upperBound
+            inserted = "\n" + inserted
+            lead = 1
         }
+
+        replace(NSRange(location: insertAt, length: 0), with: inserted)
+
+        if let cursorOffset {
+            textView.selectedRange = NSRange(location: insertAt + lead + cursorOffset, length: 0)
+        }
+    }
+
+    // What the new line starts with. A line that is being filled takes its cue from the nearest code above it, since it has none of its own. Otherwise the new line goes under this one.
+    private func indentation(in text: NSString, lineRange: NSRange, filling: Bool) -> String {
+        var reference = lineRange
+
+        if filling {
+            var above = lineRange.location
+
+            while above > 0 {
+                let previous = text.lineRange(for: NSRange(location: above - 1, length: 0))
+                if !text.substring(with: previous).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    reference = previous
+                    break
+                }
+                above = previous.location
+            }
+
+            // Nothing above but blank lines, so there is nothing to line up with.
+            if reference == lineRange { return "" }
+        }
+
+        let referenceLine = text.substring(with: reference)
+        let leading = String(referenceLine.prefix { $0 == " " || $0 == "\t" })
+        let opensBlock = referenceLine.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("{")
+
+        guard opensBlock else { return leading }
+        return leading + (leading.contains("\t") ? "\t" : "    ")
+    }
+
+    // Every line of the statement gets the indent. A block is written with four spaces per level, which become tabs when the code around it uses tabs. Returns the text with the cursor marker removed and where it was, in the units the text view counts.
+    private static func indented(_ text: String, with indent: String) -> (text: String, cursor: Int?) {
+        let useTabs = indent.contains("\t")
+
+        let lines = text.components(separatedBy: "\n").map { line -> String in
+            guard useTabs else { return indent + line }
+
+            let spaces = line.prefix { $0 == " " }.count
+            return indent + String(repeating: "\t", count: spaces / 4) + line.dropFirst(spaces)
+        }
+
+        let joined = lines.joined(separator: "\n")
+
+        guard let marker = joined.range(of: ControlFlowActions.cursorMarker) else {
+            return (joined, nil)
+        }
+
+        let cursor = joined[..<marker.lowerBound].utf16.count
+        return (joined.replacingCharacters(in: marker, with: ""), cursor)
     }
 
     // A single value (like "Top Left") goes exactly at the cursor, with a space after a comma to match how arguments are written.
