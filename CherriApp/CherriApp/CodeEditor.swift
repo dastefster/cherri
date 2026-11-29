@@ -1,6 +1,6 @@
 // ===================================
 // Code Editor
-// v0.0.12 BUILD 2026-11-18 16:58
+// v0.0.13 BUILD 2026-11-29 16:40
 // Cursor-aware text editor (a UIKit text view inside SwiftUI) so actions and values land where the cursor is, not at the end. A quick swipe down on the editor dismisses the keyboard. Undo and redo buttons ride above the keyboard and shaking the phone asks to undo, like everywhere else in iOS. The editor keeps its own undo history: a line, a paste or a picker insert is one step.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -479,6 +479,8 @@ struct CodeEditor: UIViewRepresentable {
     @Binding var text: String
     let controller: EditorController
     let style: EditorStyle
+    // Called with the selected range when the person picks Copy as Actions from the selection menu.
+    var onCopyAsActions: ((NSRange) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, style: style, history: controller.history)
@@ -487,6 +489,7 @@ struct CodeEditor: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextView {
         let textView = FramedTextView()
         textView.delegate = context.coordinator
+        context.coordinator.onCopyAsActions = onCopyAsActions
 
         // The font size now comes from Settings, so Dynamic Type scaling is off.
         textView.adjustsFontForContentSizeCategory = false
@@ -532,6 +535,7 @@ struct CodeEditor: UIViewRepresentable {
     func updateUIView(_ uiView: UITextView, context: Context) {
         context.coordinator.text = $text
         context.coordinator.style = style
+        context.coordinator.onCopyAsActions = onCopyAsActions
 
         // Only touch the text when it really differs, otherwise the cursor jumps while typing.
         var needsStyle = context.coordinator.appliedStyleKey != style.key
@@ -554,6 +558,7 @@ struct CodeEditor: UIViewRepresentable {
         var style: EditorStyle
         var appliedStyleKey = ""
         let history: EditHistory
+        var onCopyAsActions: ((NSRange) -> Void)?
 
         init(text: Binding<String>, style: EditorStyle, history: EditHistory) {
             self.text = text
@@ -585,6 +590,17 @@ struct CodeEditor: UIViewRepresentable {
             CherriHighlighter.style(textView, with: style)
             (textView.inputAccessoryView as? UndoRedoBar)?.restyle(style.theme)
             appliedStyleKey = style.key
+        }
+
+        // Adds Copy as Actions next to the system's own Cut/Copy/Paste. It only shows with a selection, since there is nothing to turn into actions otherwise.
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard range.length > 0, let onCopyAsActions else { return UIMenu(children: suggestedActions) }
+
+            let copyAsActions = UIAction(title: "Copy as Actions", image: UIImage(systemName: "square.on.square")) { _ in
+                onCopyAsActions(range)
+            }
+
+            return UIMenu(children: suggestedActions + [copyAsActions])
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {

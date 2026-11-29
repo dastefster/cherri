@@ -1,6 +1,6 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.45 BUILD 2026-11-23 10:40
+// v0.0.46 BUILD 2026-11-29 16:40
 // Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -174,7 +174,7 @@ struct ContentView: View {
 
     private var mainContent: some View {
         VStack(spacing: 12) {
-            CodeEditor(text: $sourceStore.text, controller: editor, style: editorStyle)
+            CodeEditor(text: $sourceStore.text, controller: editor, style: editorStyle, onCopyAsActions: copyAsActions)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             HStack(spacing: 12) {
@@ -426,6 +426,63 @@ struct ContentView: View {
             status = outcome.text
             failed = outcome.failed
             working = false
+        }
+    }
+
+    // ===================================
+    // COPY AS ACTIONS
+    // ===================================
+
+    // Turns the selected lines into real Shortcuts actions on the clipboard. The compile runs off the main thread like Compile does, and the clipboard write comes back on it.
+    private func copyAsActions(_ range: NSRange) {
+        let code = source
+        working = true
+        failed = false
+        showDetails = false
+        copied = false
+        status = "Copying actions…"
+
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) { () -> Result<SelectionActions, SelectionError> in
+                do {
+                    let result = try SelectionExtractor.extract(source: code, selection: range) { chunk in
+                        var error: NSError?
+                        guard let data = CherriCompile(chunk, "Shortcut", &error) else {
+                            throw CompileFailure(text: error?.localizedDescription ?? "Unknown error")
+                        }
+
+                        return data
+                    }
+
+                    return .success(result)
+                } catch let error as SelectionError {
+                    return .failure(error)
+                } catch {
+                    return .failure(.compile(error.localizedDescription))
+                }
+            }.value
+
+            working = false
+
+            switch outcome {
+            case .failure(let error):
+                status = error.message
+                failed = true
+            case .success(let result):
+                guard let count = ActionClipboard.copy(result.actions) else {
+                    status = "Couldn't put those actions on the clipboard."
+                    failed = true
+                    return
+                }
+
+                var message = "Copied \(count) action\(count == 1 ? "" : "s")."
+                if !result.included.isEmpty {
+                    // Said out loud, because the paste will contain lines the person didn't select.
+                    message += " Included from above because your selection uses them: " + result.included.joined(separator: "; ") + "."
+                }
+                message += " In Shortcuts, tap an action's icon, then Paste Above or Below."
+                status = message
+            }
         }
     }
 
