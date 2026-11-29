@@ -1,7 +1,7 @@
 // ===================================
 // Control Flow Actions
-// v0.0.2 BUILD 2026-11-29 17:40
-// If, Repeat and Repeat with Each for the action picker. In Cherri these are blocks (if @x == 5 { }, repeat i for 3 { } and for item in @items { }), not actions you call, so the compiler's catalog does not list them. These hand-made entries sit in their own Control Flow section, open a form like any other action, and write the whole block with the cursor left inside the braces.
+// v0.0.3 BUILD 2026-11-29 17:38
+// If, Repeat, Repeat with Each and Choose from Menu for the action picker. In Cherri these are blocks (if @x == 5 { }, repeat i for 3 { }, for item in @items { } and menu "Pick one" { item "One": }), not actions you call, so the compiler's catalog does not list them. These hand-made entries sit in their own Control Flow section, open a form like any other action, and write the whole block with the cursor left inside the braces.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -16,6 +16,7 @@ nonisolated enum ControlFlowActions {
     static let ifName = "ifBlock"
     static let repeatName = "repeatTimes"
     static let forEachName = "forEach"
+    static let menuName = "menuBlock"
 
     static let category = CatalogCategory(id: categoryID, title: "Control Flow")
 
@@ -37,6 +38,11 @@ nonisolated enum ControlFlowActions {
     private static let forEachParameters = [
         CatalogParam(name: "listVariable", type: "variable", values: nil, optional: false, literal: nil, repeats: nil, qty: nil, defaultValue: nil),
         CatalogParam(name: "itemName", type: "text", values: nil, optional: true, literal: nil, repeats: nil, qty: nil, defaultValue: nil)
+    ]
+
+    private static let menuParameters = [
+        CatalogParam(name: "prompt", type: "text", values: nil, optional: true, literal: nil, repeats: nil, qty: nil, defaultValue: nil),
+        CatalogParam(name: "items", type: "text", values: nil, optional: false, literal: nil, repeats: nil, qty: nil, defaultValue: nil)
     ]
 
     static let actions: [CatalogAction] = [
@@ -84,11 +90,26 @@ nonisolated enum ControlFlowActions {
             nonMacOnly: nil,
             minVersion: nil,
             maxVersion: nil
+        ),
+        CatalogAction(
+            name: menuName,
+            identifier: "is.workflow.actions.choosefrommenu",
+            title: "Choose from Menu",
+            description: "Shows a menu and runs only the actions under the item that was picked. Each item has its own block. Written as menu \"Pick one\" { item \"One\": }.",
+            warning: nil,
+            category: categoryID,
+            subcategory: nil,
+            params: menuParameters,
+            returns: nil,
+            macOnly: nil,
+            nonMacOnly: nil,
+            minVersion: nil,
+            maxVersion: nil
         )
     ]
 
     static func contains(_ name: String) -> Bool {
-        name == ifName || name == repeatName || name == forEachName
+        name == ifName || name == repeatName || name == forEachName || name == menuName
     }
 
     static func syntax(for name: String) -> String? {
@@ -99,6 +120,8 @@ nonisolated enum ControlFlowActions {
             return "repeat i for 3 { }"
         case forEachName:
             return "for item in @items { }"
+        case menuName:
+            return "menu \"Pick one\" { item \"One\": }"
         default:
             return nil
         }
@@ -113,6 +136,8 @@ nonisolated enum ControlFlowActions {
             return ["repeat", "loop", "times", "count", "again", "for"]
         case forEachName:
             return ["repeat with each", "for each", "foreach", "each", "loop", "list", "items"]
+        case menuName:
+            return ["menu", "choose", "choose from menu", "options", "pick", "select", "choice", "buttons"]
         default:
             return []
         }
@@ -159,7 +184,7 @@ extension CatalogAction {
         ControlFlowActions.contains(name)
     }
 
-    // Writes the whole block from what the form collected, with the cursor marker on the empty line inside the braces. Empty required slots get a placeholder the person can edit in the code, like every other action.
+    // Writes the whole block from what the form collected, with the cursor marker on the empty line inside the braces (or in the first menu item). Empty required slots get a placeholder the person can edit in the code, like every other action.
     func controlFlowStatement(with entered: [String: String], takenNames: [String]) -> (text: String, placeholders: Int)? {
         guard isControlFlowAction else { return nil }
 
@@ -169,6 +194,9 @@ extension CatalogAction {
         switch name {
         case ControlFlowActions.ifName:
             return ifStatement(with: entered, takenNames: takenNames)
+
+        case ControlFlowActions.menuName:
+            return menuStatement(with: entered)
 
         case ControlFlowActions.repeatName:
             let counter = Self.loopVariable(typed: entered["counter"], defaults: ["i", "j", "k"], takenNames: takenNames)

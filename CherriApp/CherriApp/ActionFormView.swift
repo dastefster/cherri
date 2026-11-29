@@ -1,6 +1,6 @@
 // ===================================
 // Action Form
-// v0.0.22 BUILD 2026-11-29 17:40
+// v0.0.23 BUILD 2026-11-29 17:38
 // Fill-in form for one action: a field per parameter in plain words, a live preview of the Cherri call, and an Insert button that writes the call with nil in any skipped slot. A list slot, or any slot that can be repeated (List, Email Address, URL, ...), takes its items in rows like the Shortcuts app's List action. An action that returns something can be given a name, so later actions can use that result.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -53,9 +53,11 @@ struct ActionFormView: View {
                     }
                 }
 
-                // If has its own builder, because its fields change with the condition picked.
+                // If has its own builder, because its fields change with the condition picked. Choose from Menu has one for its rows of items.
                 if action.isIfAction {
                     IfBuilderSection(values: $values, variables: EditorVariables.namesInScope(of: codeAbove), codeAbove: codeAbove)
+                } else if action.isMenuAction {
+                    MenuBuilderSection(values: $values)
                 } else {
                 Section {
                     ForEach(action.params, id: \.name) { param in
@@ -195,14 +197,17 @@ private struct ListRow: Identifiable, Equatable {
 }
 
 // Rows like the Shortcuts app's List action: a red minus on each row, a green plus at the bottom. The items are handed back as one line per row.
-private struct ItemRowsEditor: View {
+struct ItemRowsEditor: View {
     @Binding var text: String
     @State private var rows: [ListRow]
     @FocusState private var focusedRow: UUID?
+    // Menu titles read as words, so they start with a capital. List items keep exactly what was typed.
+    private let sentenceCase: Bool
 
     // Rebuilt from the saved text, so switching away and back does not lose what was typed. Two empty rows to start, like a new List action.
-    init(text: Binding<String>) {
+    init(text: Binding<String>, sentenceCase: Bool = false) {
         _text = text
+        self.sentenceCase = sentenceCase
         let saved = text.wrappedValue.components(separatedBy: "\n")
         _rows = State(initialValue: text.wrappedValue.isEmpty ? [ListRow(), ListRow()] : saved.map { ListRow(text: $0) })
     }
@@ -223,7 +228,7 @@ private struct ItemRowsEditor: View {
 
                     TextField("Item", text: textBinding(for: row.id))
                         .focused($focusedRow, equals: row.id)
-                        .textInputAutocapitalization(.never)
+                        .textInputAutocapitalization(sentenceCase ? .sentences : .never)
                         .autocorrectionDisabled()
                         .submitLabel(.next)
                         .onSubmit { addRow() }
