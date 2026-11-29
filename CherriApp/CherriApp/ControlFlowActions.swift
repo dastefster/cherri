@@ -1,7 +1,7 @@
 // ===================================
 // Control Flow Actions
-// v0.0.1 BUILD 2026-11-29 17:20
-// Repeat and Repeat with Each for the action picker. In Cherri these are blocks (repeat i for 3 { } and for item in @items { }), not actions you call, so the compiler's catalog does not list them. These hand-made entries sit in their own Control Flow section, open a form like any other action, and write the whole block with the cursor left inside the braces.
+// v0.0.2 BUILD 2026-11-29 17:40
+// If, Repeat and Repeat with Each for the action picker. In Cherri these are blocks (if @x == 5 { }, repeat i for 3 { } and for item in @items { }), not actions you call, so the compiler's catalog does not list them. These hand-made entries sit in their own Control Flow section, open a form like any other action, and write the whole block with the cursor left inside the braces.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -13,6 +13,7 @@ import Foundation
 
 nonisolated enum ControlFlowActions {
     static let categoryID = "controlFlow"
+    static let ifName = "ifBlock"
     static let repeatName = "repeatTimes"
     static let forEachName = "forEach"
 
@@ -20,6 +21,13 @@ nonisolated enum ControlFlowActions {
 
     // Marks where the cursor goes once a block is inserted. A private-use character, so it can never be mistaken for code.
     static let cursorMarker = "\u{E000}"
+
+    // The If form is its own builder, so these only describe the pieces for the help sheet.
+    private static let ifParameters = [
+        CatalogParam(name: "variable", type: "variable", values: nil, optional: false, literal: nil, repeats: nil, qty: nil, defaultValue: nil),
+        CatalogParam(name: "condition", type: "text", values: nil, optional: false, literal: nil, repeats: nil, qty: nil, defaultValue: nil),
+        CatalogParam(name: "value", type: "text, number or variable", values: nil, optional: true, literal: nil, repeats: nil, qty: nil, defaultValue: nil)
+    ]
 
     private static let repeatParameters = [
         CatalogParam(name: "times", type: "variable", values: nil, optional: false, literal: nil, repeats: nil, qty: nil, defaultValue: nil),
@@ -32,6 +40,21 @@ nonisolated enum ControlFlowActions {
     ]
 
     static let actions: [CatalogAction] = [
+        CatalogAction(
+            name: ifName,
+            identifier: "is.workflow.actions.conditional",
+            title: "If",
+            description: "Runs the actions inside it only when a condition is true, and can run others when it is not. Written as if @x == 5 { } else { }.",
+            warning: nil,
+            category: categoryID,
+            subcategory: nil,
+            params: ifParameters,
+            returns: nil,
+            macOnly: nil,
+            nonMacOnly: nil,
+            minVersion: nil,
+            maxVersion: nil
+        ),
         CatalogAction(
             name: repeatName,
             identifier: "is.workflow.actions.repeat.count",
@@ -65,11 +88,13 @@ nonisolated enum ControlFlowActions {
     ]
 
     static func contains(_ name: String) -> Bool {
-        name == repeatName || name == forEachName
+        name == ifName || name == repeatName || name == forEachName
     }
 
     static func syntax(for name: String) -> String? {
         switch name {
+        case ifName:
+            return "if @x == 5 { } else { }"
         case repeatName:
             return "repeat i for 3 { }"
         case forEachName:
@@ -82,6 +107,8 @@ nonisolated enum ControlFlowActions {
     // Words people know these by from the Shortcuts app, so a search finds them.
     static func aliases(for name: String) -> [String] {
         switch name {
+        case ifName:
+            return ["if", "then", "else", "otherwise", "condition", "conditional", "when"]
         case repeatName:
             return ["repeat", "loop", "times", "count", "again", "for"]
         case forEachName:
@@ -140,6 +167,9 @@ extension CatalogAction {
         let body = "\n    " + ControlFlowActions.cursorMarker + "\n}"
 
         switch name {
+        case ControlFlowActions.ifName:
+            return ifStatement(with: entered, takenNames: takenNames)
+
         case ControlFlowActions.repeatName:
             let counter = Self.loopVariable(typed: entered["counter"], defaults: ["i", "j", "k"], takenNames: takenNames)
 

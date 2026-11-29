@@ -1,6 +1,6 @@
 // ===================================
 // Action Form
-// v0.0.21 BUILD 2026-11-29 17:20
+// v0.0.22 BUILD 2026-11-29 17:40
 // Fill-in form for one action: a field per parameter in plain words, a live preview of the Cherri call, and an Insert button that writes the call with nil in any skipped slot. A list slot, or any slot that can be repeated (List, Email Address, URL, ...), takes its items in rows like the Shortcuts app's List action. An action that returns something can be given a name, so later actions can use that result.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -53,6 +53,10 @@ struct ActionFormView: View {
                     }
                 }
 
+                // If has its own builder, because its fields change with the condition picked.
+                if action.isIfAction {
+                    IfBuilderSection(values: $values, variables: EditorVariables.namesInScope(of: codeAbove), codeAbove: codeAbove)
+                } else {
                 Section {
                     ForEach(action.params, id: \.name) { param in
                         ParamField(
@@ -75,6 +79,7 @@ struct ActionFormView: View {
                         Text("Leave an optional field empty to use its default.")
                             .foregroundStyle(Color.helperText)
                     }
+                }
                 }
 
                 if action.canNameResult {
