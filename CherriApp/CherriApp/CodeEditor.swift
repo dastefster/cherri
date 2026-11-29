@@ -1,6 +1,6 @@
 // ===================================
 // Code Editor
-// v0.0.15 BUILD 2026-11-29 17:12
+// v0.0.16 BUILD 2026-11-29 17:38
 // Cursor-aware text editor (a UIKit text view inside SwiftUI) so actions and values land where the cursor is, not at the end. A quick swipe down on the editor dismisses the keyboard. Undo and redo buttons ride above the keyboard and shaking the phone asks to undo, like everywhere else in iOS. The editor keeps its own undo history: a line, a paste or a picker insert is one step.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -103,7 +103,9 @@ final class EditorController {
 
         let referenceLine = text.substring(with: reference)
         let leading = String(referenceLine.prefix { $0 == " " || $0 == "\t" })
-        let opensBlock = referenceLine.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("{")
+        let trimmed = referenceLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A menu item (item "One":) opens its body the way a brace does, just with a colon.
+        let opensBlock = trimmed.hasSuffix("{") || (trimmed.hasPrefix("item ") && trimmed.hasSuffix(":"))
 
         guard opensBlock else { return leading }
         return leading + (leading.contains("\t") ? "\t" : "    ")

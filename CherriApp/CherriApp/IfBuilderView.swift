@@ -1,7 +1,7 @@
 // ===================================
 // If Builder
-// v0.0.2 BUILD 2026-11-29 17:34
-// The If form's own sections: one block per condition (variable, condition, value), an All or Any switch once there are two or more, and a switch for an Otherwise branch. Everything is kept in the action form's dictionary, so the live preview and the Insert button work like they do for every other action.
+// v0.0.3 BUILD 2026-11-29 17:37
+// The If form's own sections: one block per condition (variable, condition, value), an All or Any switch between the first two conditions once there are two or more, and a switch for an Otherwise branch. Everything is kept in the action form's dictionary, so the live preview and the Insert button work like they do for every other action.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -28,17 +28,23 @@ struct IfBuilderSection: View {
             } header: {
                 Text(count > 1 ? "Condition \(row + 1)" : "Condition")
             }
+
+            // One setting for the whole If, so it sits once, in the gap where the conditions first meet.
+            if row == 0 && count > 1 {
+                Section {
+                    Picker("Match", selection: binding("if.join", fallback: "&&")) {
+                        Text("All of them").tag("&&")
+                        Text("Any of them").tag("||")
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    Text("All needs every condition to be true. Any needs just one. This applies to all the conditions.")
+                        .foregroundStyle(Color.helperText)
+                }
+            }
         }
 
         Section {
-            if count > 1 {
-                Picker("Match", selection: binding("if.join", fallback: "&&")) {
-                    Text("All of them").tag("&&")
-                    Text("Any of them").tag("||")
-                }
-                .pickerStyle(.segmented)
-            }
-
             Button {
                 values["if.count"] = String(count + 1)
             } label: {
