@@ -1,7 +1,7 @@
 // ===================================
 // Documentation
-// v0.0.13 BUILD 2026-11-23 08:20
-// In-app reference for everything Cherri Shortcuts does: the editor, the Actions picker, Compile, Export, third-party app actions, Settings, and what stays on your device. Content lives in the docTopics array so it can be edited without touching layout code.
+// v0.0.14 BUILD 2026-12-02 17:50
+// In-app reference for everything Cherri Shortcuts does: the editor, the Actions picker, Compile, Export, third-party app actions, the app's own Shortcuts actions and the Shortcut Log, Settings, and what stays on your device. Content lives in the docTopics array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -77,10 +77,34 @@ let docTopics: [GuideSection] = [
         .text("Some actions ask you to choose something when the shortcut runs, like a script, folder, space or list. That's normal: those choices are specific to your device."),
         .text("Newer actions can need a newer version of iOS. If Shortcuts shows an Unknown Action with an Update Shortcuts button, your iOS is older than the action requires. The action's help screen lists any requirement."),
     ]),
+    GuideSection(id: "actions", title: "Shortcut actions", symbol: "bolt", blocks: [
+        .text("Cherri Shortcuts adds four actions of its own to the Shortcuts app. Search for **Cherri Shortcuts** when you add an action, or for the action's name. In your Cherri code they're in the Actions picker, under **Third-Party Apps**, then **Cherri Shortcuts**."),
+        .text("**Log Step** adds a line to the Shortcut Log without opening the app, so you can see how far a shortcut got. Tap **+** to add messages. Each one takes typed text or a variable from an earlier action, so you can log the output of any step. Tap the arrow at the end of the action to show **Level**: **Info** (the default), **Success**, **Warning** or **Error**. The level sets the icon and color of the line in the log."),
+        .code("log(\"Backup started\")\nlog(\"Photos copied\", \"success\")\nlog(\"Low on space\", \"warning\")\nlog(\"Upload failed\", \"error\")"),
+        .text("**Get Cherri Code** takes a shortcut and gives you its Cherri code as text. Use it with **Get My Shortcuts** and **Choose from List** to pick any shortcut in your library, then show, copy or save its code."),
+        .text("**Edit in Cherri** takes Cherri code as text and opens the app with that code in the editor, ready to compile. If the editor already has your code, the app asks before replacing it."),
+        .text("**Edit Shortcut in Cherri** sends a whole shortcut to the editor as code. Make **Get My Shortcuts** the second-to-last action of the shortcut and **Edit Shortcut in Cherri** the last one, then run it. The app opens with that shortcut turned into code, and those two closing actions are left out, so you see the shortcut as you built it."),
+        .code("const mine = getShortcuts()\neditShortcutInCherri(mine)"),
+        .text("If the action's shortcut slot is empty when you add it, tap the slot and choose the output of **Get My Shortcuts**."),
+        .tip("Shortcuts has no official way for an action to ask which shortcut is running, so Edit Shortcut in Cherri relies on how Get My Shortcuts hands it over. It's worth a quick test after a big iOS update."),
+    ]),
+    GuideSection(id: "log", title: "The Shortcut Log", symbol: "list.bullet.rectangle", blocks: [
+        .text("The Shortcut Log shows every line your shortcuts have written with **Log Step**. Open it from **Settings**, under **Shortcut Actions**, then **Shortcut Log**. Pull down to refresh. It also reloads when you come back to the app from Shortcuts."),
+        .text("**Runs.** Lines are grouped into one block per run of a shortcut, newest first. A pause of more than 5 seconds between two lines starts a new block. A block's header shows when it started, how many lines it has and how long it took. Inside a block, the newest line is on top."),
+        .text("**Cards.** Each line is a card. Above it you'll see its level, the exact time it was written, and a gap such as **+0.02 s**, which is how long after the line before it this one came. Slow steps stand out."),
+        .text("**Long messages** fold after six lines. Tap **Show all** to read the rest and **Show less** to fold it again. Web links in a message are tappable."),
+        .text("**Search.** The search field at the bottom finds lines that contain your words, ignoring capital letters."),
+        .text("**Filter.** The filter button at the top lists the four levels with how many lines each has. Tick or untick levels to show only what you need. The menu stays open so you can choose several at once. **Clear All** unticks everything, which makes it quick to turn on a single level, and **Show All Levels** brings everything back. Filter and search work together."),
+        .text("**Copy and Share.** Swipe a card to the left. **Copy** puts the full message on your clipboard, even when the card is folded. **Share** sends the time and level followed by the message."),
+        .text("**Pause.** Tap the pause button at the top to stop new lines from being logged. A **Logging is paused** banner stays on screen with a **Resume** button, and logging stays off until you resume, even if you close the app. Your shortcuts keep running normally. Their lines just aren't saved."),
+        .text("**Clear.** The trash button deletes every line after asking. It can't be undone."),
+        .tip("The log holds about 256 KB of text. When it's full, the oldest half is dropped, so it never grows without limit."),
+    ]),
     GuideSection(id: "settings", title: "Settings", symbol: "gearshape", blocks: [
         .text("Open Settings with the gear at the top left of the editor."),
         .text("**Appearance** controls how the editor looks. Your iPhone's light or dark appearance decides which of two themes the editor uses. Choose them under **Light Mode** and **Dark Mode**, with a live preview of each. They start as **Dracula** in light mode and **Tomorrow Night Bright** in dark mode. Pick a font with Apple's font picker, which shows monospaced fonts only. To add more, tap **Manage Fonts** in the picker and install one. Font size goes from 10 to 28. **Reset to Defaults** puts everything back."),
         .text("**Ask Before Exporting** turns the confirmation before Export on or off. **Show Export Tip** turns the reminder about the Shortcuts icon in the share sheet on or off."),
+        .text("**Shortcut Log**, under **Shortcut Actions**, opens the log written by the Log Step action. The Shortcut Log page explains what's in it."),
         .text("**Reset Editor to Starter Code** replaces everything in the editor with the starter code. It asks first, and it can't be undone."),
         .text("**Help** has the Guide, this documentation, and a way to see the welcome screen again."),
         .text("**About** shows the app version, the Cherri compiler version and the licenses."),
@@ -91,6 +115,7 @@ let docTopics: [GuideSection] = [
         .text("**Export** sends the compiled shortcut and its name to be signed, and nothing else. By default that is the signing server run by the app's developer, which doesn't keep a copy. If you use Cherri Helper, it goes straight to your own Mac instead and the developer's server isn't involved. Cherri Shortcuts has no accounts, no ads and no analytics."),
         .text("**Import** looks up the iCloud link you give it on Apple's iCloud servers to download that shortcut, and nothing else. The shortcut is turned into code on your device. The Share sheet option only reads the link and hands it to the app. It doesn't use the internet itself."),
         .text("**Recent shortcuts.** The Import sheet keeps the last 10 shortcuts you downloaded on your device, so you can use one again without downloading it twice. They aren't backed up or sent anywhere. Swipe one to remove it, tap Clear Recent, or turn this off in Settings, which deletes them."),
+        .text("**The Shortcut Log** is a text file on your device, shared only between the app and its own actions. A line is added only when one of your shortcuts runs Log Step, and nothing in it is sent anywhere. The other Cherri Shortcuts actions turn shortcuts into code on your device and don't use the internet either."),
         .text("If you install the app through TestFlight, Apple collects its own crash and usage data for testing."),
         .tip("The full privacy policy is in Settings, under About."),
     ]),
