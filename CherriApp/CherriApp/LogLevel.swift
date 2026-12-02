@@ -1,6 +1,6 @@
 // ===================================
 // Log Level
-// v0.0.2 BUILD 2026-12-02 16:20
+// v0.0.3 BUILD 2026-12-02 16:35
 // The four levels a log line can carry. Log Step offers them as a dropdown, and the log screen uses them for icons, colors and filtering.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -26,6 +26,16 @@ nonisolated enum LogLevel: String, Codable, CaseIterable, Sendable, AppEnum {
         .warning: DisplayRepresentation(title: "Warning"),
         .error: DisplayRepresentation(title: "Error")
     ]
+
+    // The word the log screen shows above a line. Display only, so it can change freely.
+    var title: String {
+        switch self {
+        case .info: "Info"
+        case .success: "Success"
+        case .warning: "Warning"
+        case .error: "Error"
+        }
+    }
 
     // What the log screen draws beside a line. Display only, so these can change freely.
     var symbolName: String {
