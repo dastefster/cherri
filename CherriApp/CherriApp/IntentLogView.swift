@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.1 BUILD 2026-12-02 05:30
-// Spike viewer for the Shortcuts action log: newest first, with the gap since the previous line so per-step latency is easy to read.
+// v0.0.2 BUILD 2026-12-02 10:36
+// Spike viewer for the Shortcuts action log: one block per shortcut run, newest first, with the gap since the previous line so per-step latency is easy to read.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -16,14 +16,49 @@ struct IntentLogView: View {
     @State private var entries: [IntentLogEntry] = []
     @State private var confirmingClear = false
 
-    // Newest first, each paired with how long after the line before it (older) it was written.
-    private var rows: [(entry: IntentLogEntry, gap: TimeInterval?)] {
-        var result: [(IntentLogEntry, TimeInterval?)] = []
-        for (index, entry) in entries.enumerated() {
-            let gap = index > 0 ? entry.date.timeIntervalSince(entries[index - 1].date) : nil
-            result.append((entry, gap))
+    // A pause longer than this between two lines means the shortcut was run again, so a new block starts.
+    // Shortcuts steps land milliseconds apart, so this only has to be longer than the slowest step you'd wait on.
+    private static let runGap: TimeInterval = 5
+
+    private struct Row {
+        let entry: IntentLogEntry
+        // How long after the line before it (older) this one was written. Nil for the first line of a run.
+        let gap: TimeInterval?
+    }
+
+    private struct Run: Identifiable {
+        let id: UUID
+        let start: Date
+        let duration: TimeInterval
+        // Newest first, like the runs themselves.
+        let rows: [Row]
+    }
+
+    // Runs newest first, and lines newest first inside each run.
+    private var runs: [Run] {
+        var grouped: [[IntentLogEntry]] = []
+        for entry in entries {
+            if let last = grouped.last?.last, entry.date.timeIntervalSince(last.date) <= Self.runGap {
+                grouped[grouped.count - 1].append(entry)
+            } else {
+                grouped.append([entry])
+            }
         }
-        return result.reversed()
+
+        return grouped.reversed().compactMap { lines in
+            guard let first = lines.first, let last = lines.last else { return nil }
+            let rows = lines.enumerated().map { index, entry in
+                Row(entry: entry, gap: index > 0 ? entry.date.timeIntervalSince(lines[index - 1].date) : nil)
+            }
+            return Run(id: first.id, start: first.date, duration: last.date.timeIntervalSince(first.date), rows: rows.reversed())
+        }
+    }
+
+    private func title(for run: Run) -> String {
+        let when = run.start.formatted(.dateTime.month(.abbreviated).day().hour().minute().second())
+        let count = run.rows.count
+        let span = run.duration.formatted(.number.precision(.fractionLength(2)))
+        return "\(when) · \(count) \(count == 1 ? "line" : "lines") · \(span) s"
     }
 
     var body: some View {
@@ -32,18 +67,20 @@ struct IntentLogView: View {
                 Text("Nothing logged yet. Run a shortcut that uses Log Step, then come back.")
                     .foregroundStyle(.secondary)
             } else {
-                Section("\(entries.count) lines") {
-                    ForEach(rows, id: \.entry.id) { row in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.entry.message)
-                            HStack {
-                                Text(row.entry.date.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3))))
-                                if let gap = row.gap {
-                                    Text("+\(gap.formatted(.number.precision(.fractionLength(2)))) s")
+                ForEach(runs) { run in
+                    Section(title(for: run)) {
+                        ForEach(run.rows, id: \.entry.id) { row in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.entry.message)
+                                HStack {
+                                    Text(row.entry.date.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3))))
+                                    if let gap = row.gap {
+                                        Text("+\(gap.formatted(.number.precision(.fractionLength(2)))) s")
+                                    }
                                 }
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
                             }
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
                         }
                     }
                 }
