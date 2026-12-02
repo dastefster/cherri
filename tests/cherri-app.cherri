@@ -1,8 +1,14 @@
-// compile-only: Log Step runs only on a phone that has the Cherri Shortcuts app installed
+// compile-only: Log Step and Get Cherri Code run only on a phone that has the Cherri Shortcuts app installed
 
 repeat i for 3 {
     log("step {@i}")
 }
 log("hello")
+
+// Pick a shortcut, turn it back into Cherri code, then show it.
+const shortcuts = getShortcuts()
+const picked = chooseFromList(shortcuts, "Pick a shortcut")
+const code = getCherriCode(picked)
+show("{code}")
 
 show("✅ All tests passed")

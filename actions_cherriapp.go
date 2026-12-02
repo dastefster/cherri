@@ -40,4 +40,26 @@ func init() {
 			},
 		},
 	}
+
+	// The parameter key is the Swift property name (shortcut), typed as a shortcut file in the app.
+	// The input is a variable because a picked shortcut is passed through untouched, not converted.
+	actions["getCherriCode"] = &actionDefinition{
+		doc: selfDoc{
+			title:       "Get Cherri Code",
+			description: "Turns a shortcut back into readable Cherri code, so you can see how it works, edit it, or recompile it.",
+			category:    "thirdparty",
+			subcategory: "Cherri Shortcuts",
+		},
+		appIdentifier: cherriAppBundleIdentifier,
+		identifier:    "GetCherriCodeIntent",
+		appIntent:     cherriAppIntent("GetCherriCodeIntent"),
+		parameters: []parameterDefinition{
+			{
+				name:      "shortcut",
+				key:       "shortcut",
+				validType: Variable,
+			},
+		},
+		outputType: String,
+	}
 }
