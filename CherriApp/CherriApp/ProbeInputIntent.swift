@@ -1,6 +1,6 @@
 // ===================================
 // Probe Input Intent
-// v0.0.2 BUILD 2026-12-02 10:12
+// v0.0.3 BUILD 2026-12-02 10:47
 // Debug-only experiment: logs exactly what Shortcuts hands a third-party action (a file, text or a link), and for a shortcut file whether it can be opened and read on the device.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -24,8 +24,9 @@ struct ProbeInputIntent: AppIntent {
 
     static let openAppWhenRun = false
 
-    // .item is the root of every file-like type, so Shortcuts has no reason to filter what it offers.
-    @Parameter(title: "File", supportedContentTypes: [.item])
+    // Test: only shortcut files, to prove Shortcuts still hands over a picked shortcut under the stricter type.
+    // It was .item before (the root of every file-like type, so no filtering) and that worked on a phone.
+    @Parameter(title: "File", supportedContentTypes: [UTType(importedAs: "com.apple.shortcut")])
     var file: IntentFile?
 
     @Parameter(title: "Text")
