@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut File Reader
-// v0.0.3 BUILD 2026-12-02 10:27
+// v0.0.4 BUILD 2026-12-02 10:58
 // Opens a signed .shortcut file (the AEA archive Shortcuts hands to an action) and returns the shortcut's property list, entirely on the device with Apple's own archive framework.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -26,8 +26,14 @@ nonisolated enum ShortcutFileReader {
     // A plain shortcut (an iCloud download, an unsigned compile) is already a property list, binary or XML.
     // A signed one starts with these four bytes and must be opened first.
     static func readPlist(from data: Data) throws -> [String: Any] {
+        return try parse(try readPlistData(from: data))
+    }
+
+    // The same, but as the plist's own bytes, which is what the decompiler takes.
+    static func readPlistData(from data: Data) throws -> Data {
         guard data.starts(with: Array("AEA1".utf8)) else {
-            do { return try parse(data) } catch { throw ReadError.notSigned }
+            do { _ = try parse(data) } catch { throw ReadError.notSigned }
+            return data
         }
 
         // The archive framework reads from a file, so the shortcut sits in a temp file for as long as this call runs and no longer.
@@ -48,7 +54,7 @@ nonisolated enum ShortcutFileReader {
         }
         defer { try? decrypted.close() }
 
-        return try parse(try shortcutPlist(inArchive: decrypted))
+        return try shortcutPlist(inArchive: decrypted)
     }
 
     // ===================================
