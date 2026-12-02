@@ -62,4 +62,24 @@ func init() {
 		},
 		outputType: String,
 	}
+
+	// The parameter key is the Swift property name (code). It opens the app, so there is no output to chain on.
+	actions["editInCherri"] = &actionDefinition{
+		doc: selfDoc{
+			title:       "Edit in Cherri",
+			description: "Opens Cherri Shortcuts with this Cherri code loaded in the editor, ready to edit and compile.",
+			category:    "thirdparty",
+			subcategory: "Cherri Shortcuts",
+		},
+		appIdentifier: cherriAppBundleIdentifier,
+		identifier:    "EditInCherriIntent",
+		appIntent:     cherriAppIntent("EditInCherriIntent"),
+		parameters: []parameterDefinition{
+			{
+				name:      "code",
+				key:       "code",
+				validType: String,
+			},
+		},
+	}
 }

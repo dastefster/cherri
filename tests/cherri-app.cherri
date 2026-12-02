@@ -11,4 +11,7 @@ const picked = chooseFromList(shortcuts, "Pick a shortcut")
 const code = getCherriCode(picked)
 show("{code}")
 
+// Then open it in the app's editor.
+editInCherri("{code}")
+
 show("✅ All tests passed")
