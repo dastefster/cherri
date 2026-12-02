@@ -1,11 +1,12 @@
 // ===================================
 // Intent Log View
-// v0.0.9 BUILD 2026-12-02 17:40
-// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines.
+// v0.0.10 BUILD 2026-12-02 17:20
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines, and a swipe on any card to copy or share it.
 // dev by @dastefster 🍒🔨
 // ===================================
 
 import SwiftUI
+import UIKit
 
 // ===================================
 // LOG LIST
@@ -156,6 +157,20 @@ struct IntentLogView: View {
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            // A long press belongs to the text view's own selection, so the card's actions live on the swipe.
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button {
+                                    UIPasteboard.general.string = row.entry.message
+                                } label: {
+                                    Label("Copy", systemImage: "doc.on.doc")
+                                }
+                                .tint(.blue)
+
+                                ShareLink(item: row.entry.shareText) {
+                                    Label("Share", systemImage: "square.and.arrow.up")
+                                }
+                                .tint(.indigo)
+                            }
                     }
                 } header: {
                     Text(title(for: run))
