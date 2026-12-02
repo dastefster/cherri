@@ -1,6 +1,6 @@
 // ===================================
 // Intent Log View
-// v0.0.8 BUILD 2026-12-02 17:15
+// v0.0.9 BUILD 2026-12-02 17:40
 // Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -96,15 +96,6 @@ struct IntentLogView: View {
         return "\(when) · \(lines) · \(span) s"
     }
 
-    private static func color(for level: LogLevel) -> Color {
-        switch level {
-        case .info: .blue
-        case .success: .green
-        case .warning: .orange
-        case .error: .red
-        }
-    }
-
     // ===================================
     // LEVEL FILTER
     // ===================================
@@ -153,43 +144,6 @@ struct IntentLogView: View {
     }
 
     // ===================================
-    // CARD
-    // ===================================
-
-    // The header sits on the page and the message gets its own card, so a long message reads as a block of its own.
-    private func card(for row: Row) -> some View {
-        let level = row.entry.logLevel
-        let tint = Self.color(for: level)
-
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: level.symbolName)
-                    .foregroundStyle(tint)
-                Text(level.title)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(tint)
-                Spacer(minLength: 8)
-                Group {
-                    if let gap = row.gap {
-                        Text("+\(gap.formatted(.number.precision(.fractionLength(2)))) s")
-                    }
-                    Text(row.entry.date.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3))))
-                }
-                .foregroundStyle(.secondary)
-            }
-            .font(.caption.monospacedDigit())
-
-            LogMessageText(text: row.entry.message)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-    }
-
-    // ===================================
     // BODY
     // ===================================
 
@@ -198,7 +152,10 @@ struct IntentLogView: View {
             ForEach(visibleRuns) { run in
                 Section {
                     ForEach(run.rows, id: \.entry.id) { row in
-                        card(for: row)
+                        LogCard(entry: row.entry, gap: row.gap)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 } header: {
                     Text(title(for: run))
