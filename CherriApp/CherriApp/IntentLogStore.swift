@@ -1,6 +1,6 @@
 // ===================================
 // Intent Log Store
-// v0.0.1 BUILD 2026-12-02 05:30
+// v0.0.2 BUILD 2026-12-02 16:05
 // Append-only log in the shared App Group that Cherri Shortcuts' own Shortcuts actions write to (one JSON line per step), and the in-app log list reads. Each step is written the moment it runs, so a crash in the shortcut still leaves everything logged so far.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -17,6 +17,13 @@ nonisolated struct IntentLogEntry: Codable, Identifiable, Hashable, Sendable {
     // Which action wrote it ("step" for Log Step); lets later actions share one log.
     let kind: String
     let message: String
+    // Optional because every line written before levels existed has none. Kept as the raw string so a level a future version adds can't make an older build drop the whole line.
+    let level: String?
+
+    // Lines without a level, or with one this build doesn't know, read as info.
+    var logLevel: LogLevel {
+        level.flatMap(LogLevel.init(rawValue:)) ?? .info
+    }
 }
 
 // ===================================
@@ -45,7 +52,7 @@ nonisolated enum IntentLogStore {
     // WRITE
     // ===================================
 
-    static func append(kind: String, message: String) {
+    static func append(kind: String, message: String, level: LogLevel = .info) {
         lock.lock()
         defer { lock.unlock() }
 
@@ -53,7 +60,7 @@ nonisolated enum IntentLogStore {
 
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
-        let entry = IntentLogEntry(id: UUID(), date: Date(), kind: kind, message: message)
+        let entry = IntentLogEntry(id: UUID(), date: Date(), kind: kind, message: message, level: level.rawValue)
         guard var line = try? encoder.encode(entry) else { return }
         line.append(0x0A)
 
