@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.5 BUILD 2026-12-02 16:35
-// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar that narrows the lines.
+// v0.0.8 BUILD 2026-12-02 17:15
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -16,6 +16,8 @@ struct IntentLogView: View {
     @State private var entries: [IntentLogEntry] = []
     @State private var confirmingClear = false
     @State private var query = ""
+    // Every level is shown until the filter menu turns some off.
+    @State private var shownLevels = Set(LogLevel.allCases)
 
     // A pause longer than this between two lines means the shortcut was run again, so a new block starts.
     // Shortcuts steps land milliseconds apart, so this only has to be longer than the slowest step you'd wait on.
@@ -65,12 +67,20 @@ struct IntentLogView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // Search narrows the lines inside each run instead of regrouping, so the gaps stay the real ones from the unfiltered log.
+    private var isFiltering: Bool {
+        shownLevels.count != LogLevel.allCases.count
+    }
+
+    // Search and the level filter narrow the lines inside each run instead of regrouping, so the gaps stay the real ones from the unfiltered log.
     private var visibleRuns: [Run] {
-        guard !trimmedQuery.isEmpty else { return runs }
+        let searching = !trimmedQuery.isEmpty
+        guard searching || isFiltering else { return runs }
 
         return runs.compactMap { run in
-            let matches = run.rows.filter { $0.entry.message.localizedCaseInsensitiveContains(trimmedQuery) }
+            let matches = run.rows.filter { row in
+                shownLevels.contains(row.entry.logLevel)
+                    && (!searching || row.entry.message.localizedCaseInsensitiveContains(trimmedQuery))
+            }
             guard !matches.isEmpty else { return nil }
             return Run(id: run.id, start: run.start, duration: run.duration, total: run.total, rows: matches)
         }
@@ -93,6 +103,53 @@ struct IntentLogView: View {
         case .warning: .orange
         case .error: .red
         }
+    }
+
+    // ===================================
+    // LEVEL FILTER
+    // ===================================
+
+    // Counts come from the whole log, so the menu shows what is there before you hide anything.
+    private func count(of level: LogLevel) -> Int {
+        entries.filter { $0.logLevel == level }.count
+    }
+
+    private func binding(for level: LogLevel) -> Binding<Bool> {
+        Binding(
+            get: { shownLevels.contains(level) },
+            set: { isOn in
+                if isOn {
+                    shownLevels.insert(level)
+                } else {
+                    shownLevels.remove(level)
+                }
+            }
+        )
+    }
+
+    // The menu stays open while you tick levels, so a combination takes one visit.
+    private var filterMenu: some View {
+        Menu {
+            ForEach(LogLevel.allCases, id: \.self) { level in
+                Toggle(isOn: binding(for: level)) {
+                    Label("\(level.title) (\(count(of: level)))", systemImage: level.symbolName)
+                }
+            }
+            Divider()
+            Button("Show All Levels") {
+                shownLevels = Set(LogLevel.allCases)
+            }
+            .disabled(!isFiltering)
+            // Everything starts ticked, so clearing first saves unticking four rows to look at just one level.
+            Button("Clear All") {
+                shownLevels = []
+            }
+            .disabled(shownLevels.isEmpty)
+        } label: {
+            Image(systemName: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+        .menuActionDismissBehavior(.disabled)
+        .disabled(entries.isEmpty)
     }
 
     // ===================================
@@ -122,9 +179,7 @@ struct IntentLogView: View {
             }
             .font(.caption.monospacedDigit())
 
-            Text(row.entry.message)
-                .font(.system(.callout, design: .monospaced))
-                .textSelection(.enabled)
+            LogMessageText(text: row.entry.message)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -162,14 +217,29 @@ struct IntentLogView: View {
                     description: Text("Add a Log Step action to a shortcut, run it, and its lines show up here.")
                 )
             } else if visibleRuns.isEmpty {
-                ContentUnavailableView.search(text: trimmedQuery)
+                if trimmedQuery.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Matching Lines", systemImage: "line.3.horizontal.decrease.circle")
+                    } description: {
+                        Text(shownLevels.isEmpty
+                            ? "No levels are ticked. Pick one from the filter menu, or show them all."
+                            : "None of the lines have the levels you picked.")
+                    } actions: {
+                        Button("Show All Levels") {
+                            shownLevels = Set(LogLevel.allCases)
+                        }
+                    }
+                } else {
+                    ContentUnavailableView.search(text: trimmedQuery)
+                }
             }
         }
         .searchable(text: $query, prompt: "Search the log")
         .navigationTitle("Shortcut Log")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                filterMenu
                 Button(role: .destructive) { confirmingClear = true } label: {
                     Image(systemName: "trash")
                 }
