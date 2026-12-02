@@ -24,7 +24,7 @@ func init() {
 	// The app's LogLevel cases (raw values), registered here so the fork's changes stay out of action.go.
 	enumerations["logLevel"] = []string{"info", "success", "warning", "error"}
 
-	// Read from a Shortcuts export of the Log Step action: the identifier is bundle.intent, and each parameter's key is the Swift property name (message, level).
+	// Read from a Shortcuts export of the Log Step action: the identifier is bundle.intent, and each parameter's key is the Swift property name (messages, level).
 	// Level is optional because the app defaults it to info, so shortcuts compiled before it existed behave the same.
 	actions["log"] = &actionDefinition{
 		doc: selfDoc{
@@ -38,8 +38,9 @@ func init() {
 		appIntent:     cherriAppIntent("LogStepIntent"),
 		parameters: []parameterDefinition{
 			{
+				// The app's parameter is a list (messages), and Logger's own export stores a one-item list as a plain string, so a single text compiles the same way.
 				name:      "message",
-				key:       "message",
+				key:       "messages",
 				validType: String,
 			},
 			{
