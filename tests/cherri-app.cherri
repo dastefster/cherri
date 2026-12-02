@@ -5,6 +5,11 @@ repeat i for 3 {
 }
 log("hello")
 
+// Level is optional (info by default) and picks the icon and color in the app's log.
+log("saved the file", "success")
+log("battery is low", "warning")
+log("the request failed", "error")
+
 // Pick a shortcut, turn it back into Cherri code, then show it.
 const shortcuts = getShortcuts()
 const picked = chooseFromList(shortcuts, "Pick a shortcut")

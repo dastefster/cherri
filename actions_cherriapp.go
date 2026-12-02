@@ -21,11 +21,15 @@ func cherriAppIntent(appIntentIdentifier string) appIntent {
 }
 
 func init() {
-	// Read from a Shortcuts export of the Log Step action: the identifier is bundle.intent, and the one parameter's key is the Swift property name (message).
+	// The app's LogLevel cases (raw values), registered here so the fork's changes stay out of action.go.
+	enumerations["logLevel"] = []string{"info", "success", "warning", "error"}
+
+	// Read from a Shortcuts export of the Log Step action: the identifier is bundle.intent, and each parameter's key is the Swift property name (message, level).
+	// Level is optional because the app defaults it to info, so shortcuts compiled before it existed behave the same.
 	actions["log"] = &actionDefinition{
 		doc: selfDoc{
 			title:       "Log Step",
-			description: "Adds a line to the Cherri Shortcuts log, with the time it ran, without opening the app. Open the log in the app to see where a shortcut got to.",
+			description: "Adds a line to the Cherri Shortcuts log, with the time it ran, without opening the app. The level (info, success, warning or error) sets its icon and color in the log. Open the log in the app to see where a shortcut got to.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
 		},
@@ -37,6 +41,14 @@ func init() {
 				name:      "message",
 				key:       "message",
 				validType: String,
+			},
+			{
+				name:         "level",
+				key:          "level",
+				validType:    String,
+				enum:         "logLevel",
+				optional:     true,
+				defaultValue: "info",
 			},
 		},
 	}
