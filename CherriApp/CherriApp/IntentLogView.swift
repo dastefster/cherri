@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.10 BUILD 2026-12-02 17:20
-// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines, and a swipe on any card to copy or share it.
+// v0.0.12 BUILD 2026-12-02 17:36
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines, and a swipe on any card to copy or share it, with a short "Copied to Clipboard" toast after a copy.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -19,6 +19,9 @@ struct IntentLogView: View {
     @State private var query = ""
     // Every level is shown until the filter menu turns some off.
     @State private var shownLevels = Set(LogLevel.allCases)
+    @State private var showingCopied = false
+    // Kept so a second copy restarts the timer instead of the first one hiding the toast early.
+    @State private var hideToast: Task<Void, Never>?
 
     // A pause longer than this between two lines means the shortcut was run again, so a new block starts.
     // Shortcuts steps land milliseconds apart, so this only has to be longer than the slowest step you'd wait on.
@@ -98,6 +101,41 @@ struct IntentLogView: View {
     }
 
     // ===================================
+    // COPY TOAST
+    // ===================================
+
+    private func copy(_ message: String) {
+        UIPasteboard.general.string = message
+        UIAccessibility.post(notification: .announcement, argument: "Copied to Clipboard")
+
+        hideToast?.cancel()
+        withAnimation(.spring(duration: 0.35)) { showingCopied = true }
+        hideToast = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) { showingCopied = false }
+        }
+    }
+
+    // A card in the middle of the screen, styled like a system alert but with no buttons, that says it worked and goes away by itself.
+    // It's centered so it can't be missed, and it ignores touches so it never blocks the list while it fades.
+    private var copiedToast: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 38))
+                .foregroundStyle(.green)
+            Text("Copied to Clipboard")
+                .font(.headline)
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 22)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: .black.opacity(0.3), radius: 16, y: 4)
+        .allowsHitTesting(false)
+        .transition(.scale(scale: 0.85).combined(with: .opacity))
+    }
+
+    // ===================================
     // LEVEL FILTER
     // ===================================
 
@@ -160,7 +198,7 @@ struct IntentLogView: View {
                             // A long press belongs to the text view's own selection, so the card's actions live on the swipe.
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button {
-                                    UIPasteboard.general.string = row.entry.message
+                                    copy(row.entry.message)
                                 } label: {
                                     Label("Copy", systemImage: "doc.on.doc")
                                 }
@@ -204,6 +242,11 @@ struct IntentLogView: View {
                 } else {
                     ContentUnavailableView.search(text: trimmedQuery)
                 }
+            }
+        }
+        .overlay(alignment: .center) {
+            if showingCopied {
+                copiedToast
             }
         }
         .searchable(text: $query, prompt: "Search the log")
