@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.2 BUILD 2026-12-02 10:36
-// Spike viewer for the Shortcuts action log: one block per shortcut run, newest first, with the gap since the previous line so per-step latency is easy to read.
+// v0.0.3 BUILD 2026-12-02 15:45
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, with the gap since the previous line so per-step latency is easy to read.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -64,7 +64,7 @@ struct IntentLogView: View {
     var body: some View {
         List {
             if entries.isEmpty {
-                Text("Nothing logged yet. Run a shortcut that uses Log Step, then come back.")
+                Text("Add a Log Step action to a shortcut, run it, and its lines show up here.")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(runs) { run in

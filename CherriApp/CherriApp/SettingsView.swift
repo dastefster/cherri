@@ -1,7 +1,7 @@
 // ===================================
 // Settings
-// v0.0.20 BUILD 2026-11-23 08:20
-// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Your code (reset), Help (Guide, Documentation, Welcome), About (versions, credits, licenses, one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
+// v0.0.21 BUILD 2026-12-02 15:45
+// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (versions, credits, licenses, one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -155,6 +155,19 @@ struct SettingsView: View {
                     .foregroundStyle(Color.helperText)
             }
 
+            Section {
+                NavigationLink {
+                    IntentLogView()
+                } label: {
+                    SettingsLabel(title: "Shortcut Log", symbol: "list.bullet.rectangle.fill", color: .teal)
+                }
+            } header: {
+                Text("Shortcut Actions")
+            } footer: {
+                Text("Lines written by the Log Step action in your shortcuts. Stored only on this device.")
+                    .foregroundStyle(Color.helperText)
+            }
+
             Section("Your Code") {
                 Button(role: .destructive, action: { confirmingReset = true }) {
                     SettingsLabel(title: "Reset Editor to Starter Code", symbol: "arrow.counterclockwise", color: .red)
@@ -218,12 +231,6 @@ struct SettingsView: View {
                         symbol: "doc.on.clipboard.fill",
                         color: .orange
                     )
-                }
-                // Intents spike: lines written by the Log Step action in Shortcuts.
-                NavigationLink {
-                    IntentLogView()
-                } label: {
-                    SettingsLabel(title: "Shortcut Log", symbol: "list.bullet.rectangle.fill", color: .teal)
                 }
             }
             #endif
