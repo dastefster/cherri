@@ -1,0 +1,8 @@
+// compile-only: Log Step runs only on a phone that has the Cherri Shortcuts app installed
+
+repeat i for 3 {
+    log("step {@i}")
+}
+log("hello")
+
+show("✅ All tests passed")
