@@ -76,6 +76,27 @@ func init() {
 		outputType: String,
 	}
 
+	// The parameter key is the Swift property name (shortcut), a shortcut file. Put it right after getShortcuts() at the bottom of a shortcut: that hands over the running shortcut.
+	// It opens the app, so there is no output to chain on.
+	actions["editShortcutInCherri"] = &actionDefinition{
+		doc: selfDoc{
+			title:       "Edit Shortcut in Cherri",
+			description: "Opens Cherri Shortcuts with this shortcut turned into Cherri code in the editor. Put it at the bottom of a shortcut, right after Get My Shortcuts, to open that shortcut itself.",
+			category:    "thirdparty",
+			subcategory: "Cherri Shortcuts",
+		},
+		appIdentifier: cherriAppBundleIdentifier,
+		identifier:    "EditShortcutInCherriIntent",
+		appIntent:     cherriAppIntent("EditShortcutInCherriIntent"),
+		parameters: []parameterDefinition{
+			{
+				name:      "shortcut",
+				key:       "shortcut",
+				validType: Variable,
+			},
+		},
+	}
+
 	// The parameter key is the Swift property name (code). It opens the app, so there is no output to chain on.
 	actions["editInCherri"] = &actionDefinition{
 		doc: selfDoc{

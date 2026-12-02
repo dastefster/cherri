@@ -19,4 +19,8 @@ show("{code}")
 // Then open it in the app's editor.
 editInCherri("{code}")
 
+// Or send this very shortcut: Get My Shortcuts fed straight into the action hands over the running shortcut.
+const mine = getShortcuts()
+editShortcutInCherri(mine)
+
 show("✅ All tests passed")
