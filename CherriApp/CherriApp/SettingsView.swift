@@ -219,6 +219,12 @@ struct SettingsView: View {
                         color: .orange
                     )
                 }
+                // Intents spike: lines written by the Log Step action in Shortcuts.
+                NavigationLink {
+                    IntentLogView()
+                } label: {
+                    SettingsLabel(title: "Shortcut Log", symbol: "list.bullet.rectangle.fill", color: .teal)
+                }
             }
             #endif
         }
