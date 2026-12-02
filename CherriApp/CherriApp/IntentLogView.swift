@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.12 BUILD 2026-12-02 17:36
-// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines, and a swipe on any card to copy or share it, with a short "Copied to Clipboard" toast after a copy.
+// v0.0.13 BUILD 2026-12-02 17:40
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines, and a swipe on any card to copy or share it, with a short "Copied to Clipboard" toast after a copy, and a pause button that stops new lines from being logged until it is resumed.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -19,6 +19,7 @@ struct IntentLogView: View {
     @State private var query = ""
     // Every level is shown until the filter menu turns some off.
     @State private var shownLevels = Set(LogLevel.allCases)
+    @State private var paused = IntentLogStore.isPaused
     @State private var showingCopied = false
     // Kept so a second copy restarts the timer instead of the first one hiding the toast early.
     @State private var hideToast: Task<Void, Never>?
@@ -98,6 +99,33 @@ struct IntentLogView: View {
             : "\(count) of \(run.total) lines"
         let span = run.duration.formatted(.number.precision(.fractionLength(2)))
         return "\(when) · \(lines) · \(span) s"
+    }
+
+    // ===================================
+    // PAUSE
+    // ===================================
+
+    private func togglePaused() {
+        paused.toggle()
+        IntentLogStore.isPaused = paused
+    }
+
+    // Stays on screen the whole time logging is off, so nobody wonders later why a shortcut left no lines.
+    private var pausedBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "pause.circle.fill")
+                .foregroundStyle(.orange)
+            Text("Logging is paused")
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            Button("Resume") { togglePaused() }
+                .font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
     }
 
     // ===================================
@@ -249,11 +277,20 @@ struct IntentLogView: View {
                 copiedToast
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if paused {
+                pausedBanner
+            }
+        }
         .searchable(text: $query, prompt: "Search the log")
         .navigationTitle("Shortcut Log")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { togglePaused() } label: {
+                    Image(systemName: paused ? "play.circle" : "pause.circle")
+                }
+                .accessibilityLabel(paused ? "Resume Logging" : "Pause Logging")
                 filterMenu
                 Button(role: .destructive) { confirmingClear = true } label: {
                     Image(systemName: "trash")
@@ -271,10 +308,16 @@ struct IntentLogView: View {
             Text("This deletes every logged line. It can't be undone.")
         }
         .refreshable { entries = IntentLogStore.read() }
-        .onAppear { entries = IntentLogStore.read() }
+        .onAppear {
+            entries = IntentLogStore.read()
+            paused = IntentLogStore.isPaused
+        }
         // Coming back from Shortcuts is the normal way to look at this, so reload then too.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { entries = IntentLogStore.read() }
+            if phase == .active {
+                entries = IntentLogStore.read()
+                paused = IntentLogStore.isPaused
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log Store
-// v0.0.2 BUILD 2026-12-02 16:05
-// Append-only log in the shared App Group that Cherri Shortcuts' own Shortcuts actions write to (one JSON line per step), and the in-app log list reads. Each step is written the moment it runs, so a crash in the shortcut still leaves everything logged so far.
+// v0.0.3 BUILD 2026-12-02 17:40
+// Append-only log in the shared App Group that Cherri Shortcuts' own Shortcuts actions write to (one JSON line per step), and the in-app log list reads. Each step is written the moment it runs, so a crash in the shortcut still leaves everything logged so far. Logging can be paused, which makes every write a no-op until it is resumed.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -49,10 +49,25 @@ nonisolated enum IntentLogStore {
     }
 
     // ===================================
+    // PAUSE
+    // ===================================
+
+    private static let pausedKey = "intentLogPaused"
+
+    // Lives in the App Group's defaults, not in the view, so it holds while the app is closed and an intent is the only thing running.
+    static var isPaused: Bool {
+        get { UserDefaults(suiteName: groupID)?.bool(forKey: pausedKey) ?? false }
+        set { UserDefaults(suiteName: groupID)?.set(newValue, forKey: pausedKey) }
+    }
+
+    // ===================================
     // WRITE
     // ===================================
 
     static func append(kind: String, message: String, level: LogLevel = .info) {
+        // Checked here, not in each action, so every action that logs obeys it and none can forget to.
+        guard !isPaused else { return }
+
         lock.lock()
         defer { lock.unlock() }
 
