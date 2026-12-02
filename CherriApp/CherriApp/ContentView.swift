@@ -1,7 +1,7 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.46 BUILD 2026-11-29 16:40
-// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back.
+// v0.0.47 BUILD 2026-12-02 11:40
+// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -80,9 +80,19 @@ struct ContentView: View {
                         if url.scheme == SharedImport.scheme { importSharedLink() }
                     }
                     .onChange(of: scenePhase) { _, phase in
-                        if phase == .active { importSharedLink() }
+                        if phase == .active {
+                            importSharedLink()
+                            importPendingEdit()
+                        }
                     }
-                    .onAppear(perform: importSharedLink)
+                    .onAppear {
+                        importSharedLink()
+                        importPendingEdit()
+                    }
+                    // The Edit in Cherri action can finish after the app is already active, and nothing else would tell it to look.
+                    .onReceive(NotificationCenter.default.publisher(for: PendingEdit.savedNotification)) { _ in
+                        importPendingEdit()
+                    }
             } else {
                 WelcomeView { hasSeenWelcome = true }
             }
@@ -517,6 +527,17 @@ struct ContentView: View {
         guard let link = SharedImport.takePendingLink() else { return }
         sharedLink = link
         showingImport = true
+    }
+
+    // Code that the Edit in Cherri action left for the editor goes through the same replace question as an import, so typed work is never swapped out without asking.
+    private func importPendingEdit() {
+        guard let code = PendingEdit.take() else { return }
+        handleImported(ShortcutImporter.Imported(
+            name: Self.shortcutName(from: code),
+            code: code,
+            unsupportedActions: ShortcutImporter.rawActionIdentifiers(in: code),
+            link: ""
+        ))
     }
 
     private func applyImport(_ imported: ShortcutImporter.Imported) {
