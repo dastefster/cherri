@@ -1,6 +1,6 @@
 // ===================================
 // Documentation
-// v0.0.14 BUILD 2026-12-02 17:50
+// v0.0.15 BUILD 2026-12-02 18:30
 // In-app reference for everything Cherri Shortcuts does: the editor, the Actions picker, Compile, Export, third-party app actions, the app's own Shortcuts actions and the Shortcut Log, Settings, and what stays on your device. Content lives in the docTopics array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -83,10 +83,10 @@ let docTopics: [GuideSection] = [
         .code("log(\"Backup started\")\nlog(\"Photos copied\", \"success\")\nlog(\"Low on space\", \"warning\")\nlog(\"Upload failed\", \"error\")"),
         .text("**Get Cherri Code** takes a shortcut and gives you its Cherri code as text. Use it with **Get My Shortcuts** and **Choose from List** to pick any shortcut in your library, then show, copy or save its code."),
         .text("**Edit in Cherri** takes Cherri code as text and opens the app with that code in the editor, ready to compile. If the editor already has your code, the app asks before replacing it."),
-        .text("**Edit Shortcut in Cherri** sends a whole shortcut to the editor as code. Make **Get My Shortcuts** the second-to-last action of the shortcut and **Edit Shortcut in Cherri** the last one, then run it. The app opens with that shortcut turned into code, and those two closing actions are left out, so you see the shortcut as you built it."),
-        .code("const mine = getShortcuts()\neditShortcutInCherri(mine)"),
-        .text("If the action's shortcut slot is empty when you add it, tap the slot and choose the output of **Get My Shortcuts**."),
-        .tip("Shortcuts has no official way for an action to ask which shortcut is running, so Edit Shortcut in Cherri relies on how Get My Shortcuts hands it over. It's worth a quick test after a big iOS update."),
+        .text("**Edit Shortcut in Cherri** sends a shortcut straight to the editor as code. Use **Get My Shortcuts** and **Choose from List** to pick one, then add this action. The app opens with the shortcut you picked turned into code. It does the same job as Get Cherri Code followed by Edit in Cherri, in a single action."),
+        .code("const shortcuts = getShortcuts()\nconst picked = chooseFromList(shortcuts, \"Pick a shortcut\")\neditShortcutInCherri(picked)"),
+        .text("If the action's shortcut slot is empty when you add it, tap the slot and choose the output of **Choose from List**."),
+        .tip("Always put Choose from List between Get My Shortcuts and this action. Get My Shortcuts on its own hands over just one shortcut, and it isn't necessarily the one that's running."),
     ]),
     GuideSection(id: "log", title: "The Shortcut Log", symbol: "list.bullet.rectangle", blocks: [
         .text("The Shortcut Log shows every line your shortcuts have written with **Log Step**. Open it from **Settings**, under **Shortcut Actions**, then **Shortcut Log**. Pull down to refresh. It also reloads when you come back to the app from Shortcuts."),

@@ -1,7 +1,7 @@
 // ===================================
 // Edit Shortcut in Cherri Intent
-// v0.0.1 BUILD 2026-12-02 17:15
-// Cherri Shortcuts' third real Shortcuts action: put it at the bottom of a shortcut, after Get My Shortcuts, and the shortcut turns into Cherri code and opens in the editor. Works from the shortcut file itself, so it needs no iCloud link and no internet.
+// v0.0.2 BUILD 2026-12-02 18:25
+// Cherri Shortcuts' fourth real Shortcuts action: hand it a shortcut (pick one with Get My Shortcuts and Choose from List) and that shortcut turns into Cherri code and opens in the editor. Works from the shortcut file itself, so it needs no iCloud link and no internet.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -38,14 +38,14 @@ nonisolated enum EditShortcutInCherriError: Error, CustomLocalizedStringResource
 struct EditShortcutInCherriIntent: AppIntent {
     static let title: LocalizedStringResource = "Edit Shortcut in Cherri"
     static let description = IntentDescription(
-        "Opens Cherri Shortcuts with this shortcut turned into Cherri code in the editor. Put it at the bottom of a shortcut, right after Get My Shortcuts, to open that shortcut itself.",
+        "Opens Cherri Shortcuts with a shortcut turned into Cherri code in the editor. Choose the shortcut with Get My Shortcuts and Choose from List.",
         categoryName: "Cherri Shortcuts"
     )
 
     // The whole point is landing in the editor with the code in it.
     static let openAppWhenRun = true
 
-    // Typed as a shortcut file, like Get Cherri Code. Get My Shortcuts fed straight into a file slot hands over the shortcut that is running, which is what makes "send this shortcut" possible without a link.
+    // Typed as a shortcut file, like Get Cherri Code. Get My Shortcuts fed straight into this slot does NOT mean "the shortcut that is running" (phone test, 2026-12-02: it handed over a different one), so the person picks with Choose from List first.
     @Parameter(title: "Shortcut", supportedContentTypes: [UTType(importedAs: "com.apple.shortcut")])
     var shortcut: IntentFile
 
@@ -58,7 +58,7 @@ struct EditShortcutInCherriIntent: AppIntent {
 
         let plist: Data
         do {
-            plist = Self.removingTrailingHandoff(from: try ShortcutFileReader.readPlistData(from: shortcut.data))
+            plist = try ShortcutFileReader.readPlistData(from: shortcut.data)
         } catch {
             Self.debugLog("could not read \"\(name)\": \(error)")
             throw EditShortcutInCherriError.notAShortcut
@@ -86,30 +86,6 @@ struct EditShortcutInCherriIntent: AppIntent {
     // ===================================
     // HELPERS
     // ===================================
-
-    // The shortcut being sent ends with this action and the Get My Shortcuts before it. Those two only exist to do the sending, so they are cut before decompiling, and the person's code doesn't end with lines they never wrote.
-    private static func removingTrailingHandoff(from data: Data) -> Data {
-        guard
-            var plist = try? PropertyListSerialization.propertyList(from: data, options: [.mutableContainersAndLeaves], format: nil) as? [String: Any],
-            var actions = plist["WFWorkflowActions"] as? [[String: Any]],
-            let last = actions.last,
-            identifier(of: last).hasSuffix("EditShortcutInCherriIntent")
-        else {
-            return data
-        }
-
-        actions.removeLast()
-        if let previous = actions.last, identifier(of: previous) == "is.workflow.actions.getmyworkflows" {
-            actions.removeLast()
-        }
-
-        plist["WFWorkflowActions"] = actions
-        return (try? PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)) ?? data
-    }
-
-    private static func identifier(of action: [String: Any]) -> String {
-        action["WFWorkflowActionIdentifier"] as? String ?? ""
-    }
 
     // Only in debug builds: a release build writes nothing to the log that the person didn't ask for with Log Step.
     private static func debugLog(_ message: String) {
