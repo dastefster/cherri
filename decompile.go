@@ -214,6 +214,10 @@ func mapDictionaryValueIdentifiers(items []WFDictionaryFieldValueItem) {
 			var valueTwo = wfValue["Value"].(map[string]interface{})
 			if valueTwo != nil && valueTwo["Value"] != nil && reflect.TypeOf(valueTwo["Value"]).Kind() == reflect.Map {
 				var itemsValue = valueTwo["Value"].(map[string]interface{})
+				// A dictionary field set to a variable holds an attachment here instead of items.
+				if itemsValue["WFDictionaryFieldValueItems"] == nil {
+					continue
+				}
 
 				var dictionaryItems []WFDictionaryFieldValueItem
 				mapToStruct(itemsValue["WFDictionaryFieldValueItems"], &dictionaryItems)
@@ -756,8 +760,9 @@ func decompMenu(action *ShortcutAction) {
 		beginStatement(Menu, action)
 
 		menus[groupingUUID] = []varValue{}
-		var items = action.WFWorkflowActionParameters["WFMenuItems"]
-		for _, item := range items.([]interface{}) {
+		// Menus saved by newer Shortcuts have no WFMenuItems list on the start action; each part then carries its own title.
+		var items, _ = action.WFWorkflowActionParameters["WFMenuItems"].([]interface{})
+		for _, item := range items {
 			menus[groupingUUID] = append(menus[groupingUUID], varValue{value: item})
 		}
 		code.WriteString(decompValue(action.WFWorkflowActionParameters["WFMenuPrompt"]))
@@ -768,11 +773,13 @@ func decompMenu(action *ShortcutAction) {
 		newCodeLine("item ")
 		if _, found := action.WFWorkflowActionParameters["WFMenuItemAttributedTitle"]; found {
 			code.WriteString(decompValue(action.WFWorkflowActionParameters["WFMenuItemAttributedTitle"]))
-		} else if menus[groupingUUID] != nil {
+		} else if len(menus[groupingUUID]) > 0 {
 			var menuItem = menus[groupingUUID][0]
 			code.WriteString(decompValue(menuItem.value))
 			var menu = menus[groupingUUID]
 			menus[groupingUUID] = append(menu[:0], menu[1:]...)
+		} else if title, found := action.WFWorkflowActionParameters["WFMenuItemTitle"]; found {
+			code.WriteString(decompValue(title))
 		}
 		code.WriteString(":\n")
 		tabLevel++
@@ -1138,6 +1145,13 @@ func decompValueObject(value map[string]interface{}) string {
 		}
 	}
 
+	// A variable set as a whole Dictionary field is wrapped in one more attachment layer.
+	if value["Type"] == nil && value["WFDictionaryFieldValueItems"] == nil {
+		if inner, found := value["Value"].(map[string]interface{}); found && inner["Type"] != nil {
+			value = inner
+		}
+	}
+
 	if value["WFDictionaryFieldValueItems"] != nil {
 		var items []WFDictionaryFieldValueItem
 		mapToStruct(value["WFDictionaryFieldValueItems"], &items)
@@ -1213,7 +1227,15 @@ func decompObjectValue(valueObj any) string {
 
 func decompAttachmentString(attachmentString *string, attachments map[string]interface{}) {
 	var originalString = *attachmentString
-	var attachmentChars = strings.Split(*attachmentString, "")
+
+	// Attachment positions are UTF-16 offsets, so characters outside the BMP (emoji, math alphanumerics) take two slots.
+	var attachmentChars []string
+	for _, char := range *attachmentString {
+		attachmentChars = append(attachmentChars, string(char))
+		if char > 0xFFFF {
+			attachmentChars = append(attachmentChars, "")
+		}
+	}
 
 	for attachmentRange, a := range attachments {
 		var attachmentRanges = strings.Split(attachmentRange, ",")
