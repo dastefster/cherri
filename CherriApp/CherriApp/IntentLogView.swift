@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.3 BUILD 2026-12-02 15:45
-// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, with the gap since the previous line so per-step latency is easy to read.
+// v0.0.4 BUILD 2026-12-02 16:20
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, with a level icon on each line and the gap since the previous line so per-step latency is easy to read.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -54,6 +54,15 @@ struct IntentLogView: View {
         }
     }
 
+    private static func color(for level: LogLevel) -> Color {
+        switch level {
+        case .info: .blue
+        case .success: .green
+        case .warning: .orange
+        case .error: .red
+        }
+    }
+
     private func title(for run: Run) -> String {
         let when = run.start.formatted(.dateTime.month(.abbreviated).day().hour().minute().second())
         let count = run.rows.count
@@ -70,16 +79,20 @@ struct IntentLogView: View {
                 ForEach(runs) { run in
                     Section(title(for: run)) {
                         ForEach(run.rows, id: \.entry.id) { row in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.entry.message)
-                                HStack {
-                                    Text(row.entry.date.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3))))
-                                    if let gap = row.gap {
-                                        Text("+\(gap.formatted(.number.precision(.fractionLength(2)))) s")
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Image(systemName: row.entry.logLevel.symbolName)
+                                    .foregroundStyle(Self.color(for: row.entry.logLevel))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.entry.message)
+                                    HStack {
+                                        Text(row.entry.date.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3))))
+                                        if let gap = row.gap {
+                                            Text("+\(gap.formatted(.number.precision(.fractionLength(2)))) s")
+                                        }
                                     }
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
                                 }
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
                             }
                         }
                     }
