@@ -1,11 +1,23 @@
 // ===================================
 // Log Card View
-// v0.0.1 BUILD 2026-12-02 17:40
+// v0.0.2 BUILD 2026-12-02 17:20
 // One line of the Shortcut Log: a header with the level, the gap and the time, and the message in its own card, folded to a few lines until you ask for the rest.
 // dev by @dastefster 🍒🔨
 // ===================================
 
 import SwiftUI
+
+// ===================================
+// SHARE TEXT
+// ===================================
+
+extension IntentLogEntry {
+    // What Share sends: when and at what level, then the message. Copy sends the message alone, since that's usually what gets pasted.
+    var shareText: String {
+        let when = date.formatted(.dateTime.month(.abbreviated).day().hour().minute().second())
+        return "\(when) · \(logLevel.title)\n\(message)"
+    }
+}
 
 // ===================================
 // LEVEL COLOR
