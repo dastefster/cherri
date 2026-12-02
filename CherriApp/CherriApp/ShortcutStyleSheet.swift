@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Style Sheet
-// v0.0.2 BUILD 2026-11-07 14:30
+// v0.0.4 BUILD 2026-12-01 08:42
 // The name, color and icon editor, plus the small icon tile and header label that show the current style. The editor header and the action picker both open this sheet; changes are written back to the code's '#define' lines by ShortcutStyleEditor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -24,9 +24,8 @@ struct ShortcutIconTile: View {
             .fill(ShortcutColors.named(colorName).gradient)
             .frame(width: size, height: size)
             .overlay {
-                // Glyphs without a confident SF Symbol match still compile; they just get a stand-in here.
-                Image(systemName: glyph?.symbol ?? "app.dashed")
-                    .font(.system(size: size * 0.5, weight: .semibold))
+                // Glyphs with no preview at all still compile; they just get a stand-in here.
+                GlyphPreviewImage(glyph: glyph, size: size * 0.5)
                     .foregroundStyle(.white)
             }
             .accessibilityHidden(true)
@@ -190,8 +189,8 @@ struct ShortcutStyleSheet: View {
     }
 
     private var iconSection: some View {
-        let previewable = matches.filter { $0.symbol != nil }
-        let nameOnly = matches.filter { $0.symbol == nil }
+        let previewable = matches.filter { $0.preview != nil }
+        let nameOnly = matches.filter { $0.preview == nil }
 
         return VStack(alignment: .leading, spacing: 12) {
             Text("Icon")
@@ -215,8 +214,7 @@ struct ShortcutStyleSheet: View {
                             .fill(selected ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground))
                             .frame(height: 54)
                             .overlay {
-                                Image(systemName: glyph.symbol ?? "app.dashed")
-                                    .font(.title3)
+                                GlyphPreviewImage(glyph: glyph, size: 20)
                                     .foregroundStyle(.primary)
                             }
                             .overlay {
@@ -230,13 +228,21 @@ struct ShortcutStyleSheet: View {
                 }
             }
 
+            if !previewable.isEmpty {
+                Text(GlyphArt.enabled
+                     ? "Icon artwork belongs to Apple Inc. and is shown only to represent what each icon looks like in Shortcuts."
+                     : "Previews are close matches, not Apple's exact art.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             if !nameOnly.isEmpty {
                 Text("More icons")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.top, 8)
 
-                Text("These all work in your shortcut. We just don't have a picture for them here yet, so pick by name.")
+                Text("These all work in your shortcut. We don't have a picture for them here, so pick by name.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
