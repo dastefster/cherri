@@ -1,7 +1,7 @@
 
 // ===================================
 // Get Cherri Code Intent
-// v0.0.1 BUILD 2026-12-02 10:58
+// v0.0.2 BUILD 2026-12-02 17:15
 // Cherri Shortcuts' first real Shortcuts action: hands it a shortcut and it returns the shortcut as Cherri code, read and decompiled entirely on the device.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -78,7 +78,7 @@ struct GetCherriCodeIntent: AppIntent {
     // ===================================
 
     // The file is named after the shortcut, and the importer wants that name back as "#define name".
-    private static func shortcutName(of file: IntentFile) -> String {
+    static func shortcutName(of file: IntentFile) -> String {
         let name = (file.filename as NSString).deletingPathExtension
         return name.isEmpty ? "Shortcut" : name
     }
