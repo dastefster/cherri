@@ -1,11 +1,60 @@
 // ===================================
 // Glyph Shine
-// v0.0.2 BUILD 2026-12-03 05:40
-// The shiny icon tile for the glyph picker: a dark glass tile lit by a lamp that wanders across the sheet, with columns that drift up and down in opposite directions.
+// v0.0.3 BUILD 2026-12-03 05:35
+// The shiny icon tile for the glyph picker: a dark glass tile lit by a lamp that wanders across the sheet, with columns that drift up and down in opposite directions. One shared clock drives every tile so the motion keeps going while you scroll.
 // dev by @dastefster 🍒🔨
 // ===================================
 
 import SwiftUI
+import QuartzCore
+
+// ===================================
+// SHARED CLOCK
+// ===================================
+
+// A display link that is added to the run loop's common modes. A plain TimelineView (or Timer) is paused while a scroll gesture is being tracked, which froze the drift and the beam under your finger; this keeps ticking.
+@MainActor
+@Observable
+final class GlyphClock {
+    private(set) var time = Date.timeIntervalSinceReferenceDate
+
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var target: GlyphClockTarget?
+
+    func start() {
+        guard link == nil else { return }
+
+        let target = GlyphClockTarget { [weak self] in
+            MainActor.assumeIsolated { self?.time = Date.timeIntervalSinceReferenceDate }
+        }
+        let link = CADisplayLink(target: target, selector: #selector(GlyphClockTarget.tick))
+        // The motion is slow, and dozens of tiles redraw on every tick.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        link.add(to: .main, forMode: .common)
+
+        self.target = target
+        self.link = link
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        target = nil
+    }
+}
+
+// CADisplayLink needs an Objective-C target; this is the smallest one that forwards to a closure.
+final class GlyphClockTarget: NSObject {
+    private let handler: () -> Void
+
+    init(_ handler: @escaping () -> Void) {
+        self.handler = handler
+    }
+
+    @objc func tick() {
+        handler()
+    }
+}
 
 // ===================================
 // SHINY GLYPH TILE
@@ -15,6 +64,7 @@ import SwiftUI
 struct ShinyGlyphTile: View {
     let glyph: ShortcutGlyph
     let selected: Bool
+    let clock: GlyphClock
     // Where the lamp rests, in the scroll view's own coordinate space (so it stays put on screen while tiles move through it).
     let lamp: CGPoint
     // How far the lamp wanders from its resting place, so no part of the grid stays dark.
@@ -28,23 +78,18 @@ struct ShinyGlyphTile: View {
     private let gridSpacing: CGFloat = 10
 
     var body: some View {
-        // Capped at 30 frames a second: the motion is slow, and there are dozens of tiles on screen at once.
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
+        GeometryReader { proxy in
+            let frame = proxy.frame(in: .named(space))
+            let column = Int((frame.minX / (frame.width + gridSpacing)).rounded())
+            // With Reduce Motion on, every tile gets the same still glow and nothing moves. Not reading the clock also means these tiles never redraw on a tick.
+            let light = reduceMotion
+                ? 0.3
+                : Self.light(at: CGPoint(x: frame.midX, y: frame.midY), lamp: Self.wander(lamp, travel: travel, time: clock.time))
 
-            GeometryReader { proxy in
-                let frame = proxy.frame(in: .named(space))
-                let column = Int((frame.minX / (frame.width + gridSpacing)).rounded())
-                // With Reduce Motion on, every tile gets the same still glow and nothing moves.
-                let light = reduceMotion
-                    ? 0.3
-                    : Self.light(at: CGPoint(x: frame.midX, y: frame.midY), lamp: Self.wander(lamp, travel: travel, time: time))
-
-                tile(light: light)
-                    .offset(y: reduceMotion ? 0 : Self.drift(column: column, time: time))
-            }
-            .frame(height: 54)
+            tile(light: light)
+                .offset(y: reduceMotion ? 0 : Self.drift(column: column, time: clock.time))
         }
+        .frame(height: 54)
     }
 
     // ===================================
