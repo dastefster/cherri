@@ -1,7 +1,7 @@
 
 // ===================================
 // Edit in Cherri Intent
-// v0.0.1 BUILD 2026-12-02 11:40
+// v0.0.2 BUILD 2026-12-03 03:35
 // Cherri Shortcuts' second real Shortcuts action: hands Cherri code to the app, which opens with the code loaded in the editor, ready to edit and compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -39,8 +39,9 @@ struct EditInCherriIntent: AppIntent {
         categoryName: "Cherri Shortcuts"
     )
 
-    // The whole point is landing in the editor with the code in it.
-    static let openAppWhenRun = true
+    // The app only comes forward once the code is checked and saved, so bad input fails in Shortcuts without a pointless flash of the editor.
+    // (openAppWhenRun opened the app before perform() ran, which is why a bad input still opened it.)
+    static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
 
     // Code needs the keyboard left alone: no smart quotes or dashes, no autocorrect, and room for many lines.
     @Parameter(
@@ -50,7 +51,8 @@ struct EditInCherriIntent: AppIntent {
     var code: String
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Edit \(\.$code) in Cherri")
+        // Worded differently from Edit Shortcut in Cherri ("Edit shortcut ...") because the two looked identical in the Shortcuts editor. Only the wording changes; saved shortcuts use the type name and parameter key.
+        Summary("Edit code \(\.$code) in Cherri")
     }
 
     func perform() async throws -> some IntentResult {
@@ -59,6 +61,14 @@ struct EditInCherriIntent: AppIntent {
         }
         guard PendingEdit.save(code) else {
             throw EditInCherriError.couldNotHandOver
+        }
+
+        // Bring the app forward now that there is something to show. If that can't happen, the saved code is taken back so it doesn't surprise the person the next time they open the app.
+        do {
+            try await continueInForeground(alwaysConfirm: false)
+        } catch {
+            _ = PendingEdit.take()
+            throw error
         }
 
         // The app picks the code up when it becomes active; this covers the case where it was already open.

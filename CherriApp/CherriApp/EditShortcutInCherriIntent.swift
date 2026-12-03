@@ -1,6 +1,6 @@
 // ===================================
 // Edit Shortcut in Cherri Intent
-// v0.0.2 BUILD 2026-12-02 18:25
+// v0.0.3 BUILD 2026-12-03 03:38
 // Cherri Shortcuts' fourth real Shortcuts action: hand it a shortcut (pick one with Get My Shortcuts and Choose from List) and that shortcut turns into Cherri code and opens in the editor. Works from the shortcut file itself, so it needs no iCloud link and no internet.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -21,7 +21,7 @@ nonisolated enum EditShortcutInCherriError: Error, CustomLocalizedStringResource
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .notAShortcut:
-            return "This doesn't look like a shortcut Cherri can read."
+            return "Cherri needs a shortcut here, not text. Pick one with Get My Shortcuts and Choose from List, then use that."
         case .cannotDecompile:
             return "Cherri couldn't turn this shortcut into code yet. It may use an action Cherri doesn't know."
         case .couldNotHandOver:
@@ -42,15 +42,16 @@ struct EditShortcutInCherriIntent: AppIntent {
         categoryName: "Cherri Shortcuts"
     )
 
-    // The whole point is landing in the editor with the code in it.
-    static let openAppWhenRun = true
+    // The app only comes forward once the shortcut is read and turned into code, so a wrong input (text instead of a shortcut) fails in Shortcuts without a pointless flash of the editor.
+    static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
 
     // Typed as a shortcut file, like Get Cherri Code. Get My Shortcuts fed straight into this slot does NOT mean "the shortcut that is running" (phone test, 2026-12-02: it handed over a different one), so the person picks with Choose from List first.
     @Parameter(title: "Shortcut", supportedContentTypes: [UTType(importedAs: "com.apple.shortcut")])
     var shortcut: IntentFile
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Edit \(\.$shortcut) in Cherri")
+        // Worded differently from Edit in Cherri ("Edit code ...") because the two looked identical in the Shortcuts editor. Only the wording changes; saved shortcuts use the type name and parameter key.
+        Summary("Edit shortcut \(\.$shortcut) in Cherri")
     }
 
     func perform() async throws -> some IntentResult {
@@ -77,6 +78,14 @@ struct EditShortcutInCherriIntent: AppIntent {
         }
 
         Self.debugLog("\"\(name)\": \(imported.code.count) characters of code, \(imported.unsupportedActions.count) unsupported actions")
+
+        // Bring the app forward now that there is something to show. If that can't happen, the saved code is taken back so it doesn't surprise the person the next time they open the app.
+        do {
+            try await continueInForeground(alwaysConfirm: false)
+        } catch {
+            _ = PendingEdit.take()
+            throw error
+        }
 
         // The app picks the code up when it becomes active; this covers the case where it was already open.
         NotificationCenter.default.post(name: PendingEdit.savedNotification, object: nil)
