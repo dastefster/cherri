@@ -1,7 +1,7 @@
 // ===================================
 // Glyph Shine
-// v0.0.1 BUILD 2026-12-03 05:20
-// The shiny icon tile for the glyph picker: a dark glass tile whose edge catches a lamp fixed to the screen, so tiles light up as they scroll past it.
+// v0.0.2 BUILD 2026-12-03 05:40
+// The shiny icon tile for the glyph picker: a dark glass tile lit by a lamp that wanders across the sheet, with columns that drift up and down in opposite directions.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -15,35 +15,66 @@ import SwiftUI
 struct ShinyGlyphTile: View {
     let glyph: ShortcutGlyph
     let selected: Bool
-    // Where the lamp sits, in the scroll view's own coordinate space (so it stays put on screen while tiles move through it).
+    // Where the lamp rests, in the scroll view's own coordinate space (so it stays put on screen while tiles move through it).
     let lamp: CGPoint
+    // How far the lamp wanders from its resting place, so no part of the grid stays dark.
+    let travel: CGSize
     // Name of the coordinate space on the ScrollView.
     let space: String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let radius: CGFloat = 12
+    private let gridSpacing: CGFloat = 10
 
     var body: some View {
-        GeometryReader { proxy in
-            let frame = proxy.frame(in: .named(space))
-            // With Reduce Motion on, every tile gets the same still glow instead of reacting to scrolling.
-            let light = reduceMotion ? 0.3 : Self.light(at: CGPoint(x: frame.midX, y: frame.midY), lamp: lamp)
+        // Capped at 30 frames a second: the motion is slow, and there are dozens of tiles on screen at once.
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
 
-            tile(light: light)
+            GeometryReader { proxy in
+                let frame = proxy.frame(in: .named(space))
+                let column = Int((frame.minX / (frame.width + gridSpacing)).rounded())
+                // With Reduce Motion on, every tile gets the same still glow and nothing moves.
+                let light = reduceMotion
+                    ? 0.3
+                    : Self.light(at: CGPoint(x: frame.midX, y: frame.midY), lamp: Self.wander(lamp, travel: travel, time: time))
+
+                tile(light: light)
+                    .offset(y: reduceMotion ? 0 : Self.drift(column: column, time: time))
+            }
+            .frame(height: 54)
         }
-        .frame(height: 54)
+    }
+
+    // ===================================
+    // MOTION
+    // ===================================
+
+    // Neighboring columns move in opposite directions: one rises while the next sinks.
+    private static func drift(column: Int, time: Double) -> CGFloat {
+        let period = 5.0
+        return CGFloat(sin(time * 2 * .pi / period + Double(column) * .pi) * 5)
+    }
+
+    // Two slow, unrelated sweeps so the lamp never retraces the same path.
+    private static func wander(_ lamp: CGPoint, travel: CGSize, time: Double) -> CGPoint {
+        CGPoint(
+            x: lamp.x + CGFloat(sin(time * 0.30)) * travel.width,
+            y: lamp.y + CGFloat(sin(time * 0.21 + 1.3)) * travel.height
+        )
     }
 
     // ===================================
     // LIGHT
     // ===================================
 
-    // A diagonal band, not a spot, so it reads as a beam sweeping across the grid. Returns 0...1.
+    // A diagonal band, not a spot, so it reads as a beam sweeping across the grid. Returns 0.12...1, never fully dark.
     private static func light(at point: CGPoint, lamp: CGPoint) -> Double {
         let distance = (point.y - lamp.y) + (point.x - lamp.x) * 0.35
-        let width = 70.0
-        return exp(-(distance * distance) / (2 * width * width))
+        let width = 110.0
+        let beam = exp(-(distance * distance) / (2 * width * width))
+        return 0.12 + 0.88 * beam
     }
 
     // ===================================

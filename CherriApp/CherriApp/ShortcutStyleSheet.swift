@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Style Sheet
-// v0.0.5 BUILD 2026-12-03 05:20
+// v0.0.6 BUILD 2026-12-03 05:40
 // The name, color and icon editor, plus the small icon tile and header label that show the current style. The editor header and the action picker both open this sheet; changes are written back to the code's '#define' lines by ShortcutStyleEditor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -204,6 +204,7 @@ struct ShortcutStyleSheet: View {
 
         // A little left of center and a bit above the middle, so the beam is in view when the sheet opens.
         let lamp = CGPoint(x: viewport.width * 0.4, y: viewport.height * 0.55)
+        let travel = CGSize(width: viewport.width * 0.3, height: viewport.height * 0.3)
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -233,7 +234,7 @@ struct ShortcutStyleSheet: View {
                         glyphName = glyph.name
                     } label: {
                         if shine {
-                            ShinyGlyphTile(glyph: glyph, selected: selected, lamp: lamp, space: Self.scrollSpace)
+                            ShinyGlyphTile(glyph: glyph, selected: selected, lamp: lamp, travel: travel, space: Self.scrollSpace)
                         } else {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(selected ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground))
