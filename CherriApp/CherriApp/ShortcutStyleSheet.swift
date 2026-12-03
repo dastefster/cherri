@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Style Sheet
-// v0.0.4 BUILD 2026-12-01 08:42
+// v0.0.5 BUILD 2026-12-03 05:20
 // The name, color and icon editor, plus the small icon tile and header label that show the current style. The editor header and the action picker both open this sheet; changes are written back to the code's '#define' lines by ShortcutStyleEditor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -72,6 +72,12 @@ struct ShortcutStyleSheet: View {
     @State private var colorName: String
     @State private var glyphName: String
     @State private var query = ""
+    // Size of the scroll view's visible area; the picker's lamp is placed relative to it.
+    @State private var viewport = CGSize(width: 390, height: 700)
+    // Debug switch to compare the shiny tiles with the plain ones. Release builds always get the shiny tiles.
+    @AppStorage("debug.glyphShine") private var shine = true
+
+    private static let scrollSpace = "glyphScroll"
 
     init(style: ShortcutStyle, onApply: @escaping (ShortcutStyle) -> Void) {
         original = style
@@ -93,6 +99,10 @@ struct ShortcutStyleSheet: View {
                 .padding()
             }
             .scrollDismissesKeyboard(.interactively)
+            .coordinateSpace(.named(Self.scrollSpace))
+            .onScrollGeometryChange(for: CGSize.self, of: { $0.containerSize }) { _, size in
+                viewport = size
+            }
             .navigationTitle("Name, color and icon")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -192,10 +202,22 @@ struct ShortcutStyleSheet: View {
         let previewable = matches.filter { $0.preview != nil }
         let nameOnly = matches.filter { $0.preview == nil }
 
+        // A little left of center and a bit above the middle, so the beam is in view when the sheet opens.
+        let lamp = CGPoint(x: viewport.width * 0.4, y: viewport.height * 0.55)
+
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Icon")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+            HStack {
+                Text("Icon")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                #if DEBUG
+                Spacer()
+                Toggle("Shine", isOn: $shine)
+                    .font(.footnote)
+                    .fixedSize()
+                #endif
+            }
 
             if previewable.isEmpty && nameOnly.isEmpty {
                 Text("No icons match \"\(query)\".")
@@ -210,17 +232,21 @@ struct ShortcutStyleSheet: View {
                     Button {
                         glyphName = glyph.name
                     } label: {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(selected ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground))
-                            .frame(height: 54)
-                            .overlay {
-                                GlyphPreviewImage(glyph: glyph, size: 20)
-                                    .foregroundStyle(.primary)
-                            }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0)
-                            }
+                        if shine {
+                            ShinyGlyphTile(glyph: glyph, selected: selected, lamp: lamp, space: Self.scrollSpace)
+                        } else {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(selected ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground))
+                                .frame(height: 54)
+                                .overlay {
+                                    GlyphPreviewImage(glyph: glyph, size: 20)
+                                        .foregroundStyle(.primary)
+                                }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0)
+                                }
+                        }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(glyph.name)
