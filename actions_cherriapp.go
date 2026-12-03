@@ -81,7 +81,7 @@ func init() {
 	actions["editShortcutInCherri"] = &actionDefinition{
 		doc: selfDoc{
 			title:       "Edit Shortcut in Cherri",
-			description: "Opens Cherri Shortcuts with a shortcut turned into Cherri code in the editor. Choose the shortcut with Get My Shortcuts and Choose from List.",
+			description: "Opens Cherri Shortcuts with a shortcut turned into Cherri code in the editor. It needs a shortcut, not text: choose it with Get My Shortcuts and Choose from List. To open code you already have as text, use Edit in Cherri.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
 		},
@@ -101,7 +101,7 @@ func init() {
 	actions["editInCherri"] = &actionDefinition{
 		doc: selfDoc{
 			title:       "Edit in Cherri",
-			description: "Opens Cherri Shortcuts with this Cherri code loaded in the editor, ready to edit and compile.",
+			description: "Opens Cherri Shortcuts with this Cherri code loaded in the editor, ready to edit and compile. It takes Cherri code as text. To open a whole shortcut, use Edit Shortcut in Cherri.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
 		},
