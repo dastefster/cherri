@@ -1,6 +1,6 @@
 // ===================================
 // App Icon Picker
-// v0.0.12 BUILD 2026-11-22 01:21
+// v0.0.13 BUILD 2026-12-03 08:20
 // Grid of the available app icons with a preview of each; tapping one switches the Home Screen icon.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -29,6 +29,8 @@ struct AppIconOption: Identifiable {
         AppIconOption(id: "AppIcon-Original", title: "Original", preview: "IconPreviewOriginal"),
         AppIconOption(id: "AppIcon-Minimal", title: "Minimal", preview: "IconPreviewMinimal"),
         AppIconOption(id: "AppIcon-Shortcuts", title: "Shortcuts", preview: "IconPreviewShortcuts"),
+        // A thank-you to the friend who shares the Auto Message shortcut with Stefan; free so a tester without Premium can still pick it.
+        AppIconOption(id: "AppIcon-AutoMessage", title: "AutoMessage", preview: "IconPreviewAutoMessage"),
     ]
 
     static func title(for iconID: String) -> String {
@@ -58,7 +60,7 @@ struct AppIconView: View {
             }
             .padding()
 
-            Text("Classic, Glass, Original and Minimal can follow your iPhone's light and dark appearance. Touch and hold the Home Screen until the apps wiggle, tap **Edit** or the **paintbrush** in the top-left corner, then go to **Customize → Dark → Auto**. Purple stays as chosen.")
+            Text("Classic, Glass, Original and Minimal can follow your iPhone's light and dark appearance. Touch and hold the Home Screen until the apps wiggle, tap **Edit** or the **paintbrush** in the top-left corner, then go to **Customize → Dark → Auto**. Purple and AutoMessage stay as chosen.")
                 .font(.footnote)
                 .foregroundStyle(Color.helperText)
                 .padding(.horizontal)

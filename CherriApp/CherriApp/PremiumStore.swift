@@ -1,7 +1,7 @@
 
 // ===================================
 // Cherri Premium
-// v0.0.3 BUILD 2026-11-11 16:58
+// v0.0.4 BUILD 2026-12-03 08:20
 // StoreKit 2 one-time unlock: loads the product, handles purchase and restore, watches for transactions that finish outside the app (Ask to Buy, refunds), and caches the result so the editor never waits on the network. Also defines which themes and icons are free.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -24,7 +24,8 @@ enum PremiumFeatures {
         "github-dark",
     ]
 
-    static let freeIconIDs: Set<String> = ["AppIcon"]
+    // AutoMessage is a gift icon, so it stays free like the primary one.
+    static let freeIconIDs: Set<String> = ["AppIcon", "AppIcon-AutoMessage"]
 
     static func themeIsFree(_ id: String) -> Bool { freeThemeIDs.contains(id) }
     static func iconIsFree(_ id: String) -> Bool { freeIconIDs.contains(id) }
