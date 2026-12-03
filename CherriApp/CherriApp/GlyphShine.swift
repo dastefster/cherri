@@ -1,7 +1,7 @@
 // ===================================
 // Glyph Shine
-// v0.0.3 BUILD 2026-12-03 05:35
-// The shiny icon tile for the glyph picker: a dark glass tile lit by a lamp that wanders across the sheet, with columns that drift up and down in opposite directions. One shared clock drives every tile so the motion keeps going while you scroll.
+// v0.0.5 BUILD 2026-12-03 08:05
+// The shiny icon tile for the glyph picker: a dark glass tile lit by a lamp that wanders across the sheet, with columns that drift up and down in opposite directions. One shared clock drives every tile so the motion keeps going while you scroll; each tile's face is drawn once and only moved, not repainted, on most ticks.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -28,8 +28,8 @@ final class GlyphClock {
             MainActor.assumeIsolated { self?.time = Date.timeIntervalSinceReferenceDate }
         }
         let link = CADisplayLink(target: target, selector: #selector(GlyphClockTarget.tick))
-        // The motion is slow, and dozens of tiles redraw on every tick.
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        // 60, not 30: a 30 fps clock reached the screen as uneven 17 ms / 50 ms gaps, which showed as judder in the slow part of the bob. Each tick is cheap now that tile faces are cached.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
 
         self.target = target
@@ -74,20 +74,27 @@ struct ShinyGlyphTile: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let radius: CGFloat = 12
     private let gridSpacing: CGFloat = 10
+    // The light is rounded to this many steps. Most ticks then leave a tile's face exactly as it was, so it isn't repainted; only the drift moves it.
+    private static let lightSteps = 16.0
 
     var body: some View {
         GeometryReader { proxy in
             let frame = proxy.frame(in: .named(space))
             let column = Int((frame.minX / (frame.width + gridSpacing)).rounded())
-            // With Reduce Motion on, every tile gets the same still glow and nothing moves. Not reading the clock also means these tiles never redraw on a tick.
-            let light = reduceMotion
+            // With Reduce Motion on, every tile gets the same still glow and nothing moves. Not reading the clock also means these tiles never update on a tick.
+            let raw = reduceMotion
                 ? 0.3
                 : Self.light(at: CGPoint(x: frame.midX, y: frame.midY), lamp: Self.wander(lamp, travel: travel, time: clock.time))
+            let light = (raw * Self.lightSteps).rounded() / Self.lightSteps
 
-            tile(light: light)
-                .offset(y: reduceMotion ? 0 : Self.drift(column: column, time: clock.time))
+            ShinyTileFace(glyph: glyph, selected: selected, light: light)
+                .equatable()
+                // Painted once into a texture; the drift below just slides that texture.
+                .drawingGroup()
+                .shadow(color: selected ? Color.accentColor.opacity(0.5) : .clear, radius: selected ? 8 : 0)
+                // A transform, not .offset: layout offsets are rounded to whole device pixels, so the slow ends of the bob sat still and then jumped a pixel. A transform can land between pixels.
+                .transformEffect(CGAffineTransform(translationX: 0, y: reduceMotion ? 0 : Self.drift(column: column, time: clock.time)))
         }
         .frame(height: 54)
     }
@@ -121,24 +128,38 @@ struct ShinyGlyphTile: View {
         let beam = exp(-(distance * distance) / (2 * width * width))
         return 0.12 + 0.88 * beam
     }
+}
 
-    // ===================================
-    // TILE
-    // ===================================
+// ===================================
+// TILE FACE
+// ===================================
 
-    private func tile(light: Double) -> some View {
+// Everything that depends on the light. Equatable, so SwiftUI skips it when the (rounded) light hasn't changed.
+private struct ShinyTileFace: View, Equatable {
+    let glyph: ShortcutGlyph
+    let selected: Bool
+    let light: Double
+
+    private let radius: CGFloat = 12
+
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
-        return shape
+        shape
             .fill(LinearGradient(colors: [Color(white: 0.14), Color(white: 0.05)], startPoint: .top, endPoint: .bottom))
             .overlay {
                 // Soft wash on the face where the beam crosses.
                 shape.fill(RadialGradient(colors: [.white.opacity(0.18 * light), .clear], center: .top, startRadius: 0, endRadius: 42))
             }
             .overlay {
+                // A halo behind the glyph. A gradient is much cheaper to repaint than the blurred shadow this replaced.
+                Circle()
+                    .fill(RadialGradient(colors: [.white.opacity(0.30 * light), .clear], center: .center, startRadius: 0, endRadius: 24))
+                    .frame(width: 48, height: 48)
+            }
+            .overlay {
                 GlyphPreviewImage(glyph: glyph, size: 20)
                     .foregroundStyle(.white)
-                    .shadow(color: .white.opacity(0.55 * light), radius: 6)
             }
             .overlay {
                 // The rim: a hairline that brightens with the beam, strongest on the corner facing it.
@@ -154,6 +175,5 @@ struct ShinyGlyphTile: View {
             .overlay {
                 shape.strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0)
             }
-            .shadow(color: selected ? Color.accentColor.opacity(0.5) : .clear, radius: 8)
     }
 }
