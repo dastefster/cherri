@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Style Sheet
-// v0.0.6 BUILD 2026-12-03 05:40
+// v0.0.7 BUILD 2026-12-03 05:35
 // The name, color and icon editor, plus the small icon tile and header label that show the current style. The editor header and the action picker both open this sheet; changes are written back to the code's '#define' lines by ShortcutStyleEditor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -76,6 +76,8 @@ struct ShortcutStyleSheet: View {
     @State private var viewport = CGSize(width: 390, height: 700)
     // Debug switch to compare the shiny tiles with the plain ones. Release builds always get the shiny tiles.
     @AppStorage("debug.glyphShine") private var shine = true
+    // One clock for every shiny tile, so the motion doesn't pause while scrolling.
+    @State private var clock = GlyphClock()
 
     private static let scrollSpace = "glyphScroll"
 
@@ -103,6 +105,8 @@ struct ShortcutStyleSheet: View {
             .onScrollGeometryChange(for: CGSize.self, of: { $0.containerSize }) { _, size in
                 viewport = size
             }
+            .onAppear { clock.start() }
+            .onDisappear { clock.stop() }
             .navigationTitle("Name, color and icon")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -234,7 +238,7 @@ struct ShortcutStyleSheet: View {
                         glyphName = glyph.name
                     } label: {
                         if shine {
-                            ShinyGlyphTile(glyph: glyph, selected: selected, lamp: lamp, travel: travel, space: Self.scrollSpace)
+                            ShinyGlyphTile(glyph: glyph, selected: selected, clock: clock, lamp: lamp, travel: travel, space: Self.scrollSpace)
                         } else {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(selected ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground))
