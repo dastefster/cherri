@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ===================================
 # Action Catalog Extractor
-# v0.0.2 BUILD 2026-12-05 07:40
+# v0.0.3 BUILD 2026-12-05 07:50
 # Reads App Intents metadata (extract.actionsdata) from installed Mac apps and cross-checks it against Shortcuts' ToolKit database, then writes one catalog JSON of third-party actions (identifier, parameter keys, titles, optional flags, types, enum cases).
 # dev by @dastefster 🍒🔨
 # ===================================
@@ -20,12 +20,34 @@ from datetime import datetime, timezone
 # CONSTANTS
 # ===================================
 
-VERSION = "v0.0.2"
+VERSION = "v0.0.3"
 CATALOG_SCHEMA = 1
 
 # ToolKit's schema version this script was written against. A different value
 # means Apple changed the format, so we stop instead of emitting bad data.
 EXPECTED_TOOLKIT_VERSION = 80
+
+# Numeric type codes in extract.actionsdata, decoded by pairing ~1,000 parameters with
+# the readable type names in ToolKit's ToolParameterTypes table (every code mapped to
+# exactly one name). Codes not seen yet are left as "unknown(N)" instead of guessed.
+PRIMITIVE_TYPES = {
+    0: "string",
+    1: "bool",
+    2: "int",
+    7: "number",
+    8: "date",
+    9: "dateComponents",
+    10: "placemark",
+    11: "url",
+    12: "attributedString",
+}
+FOUNDATION_TYPES = {0: "recurrenceRule"}
+INTENTS_TYPES = {12: "file"}
+SEARCH_CRITERIA_TYPES = {0: "string"}
+
+# Parameters Apple adds to some actions itself ("Show When Run", focus filter fields).
+# They are in ToolKit but not in the app's own metadata, so they are not mismatches.
+SYSTEM_KEYS = {"ShowWhenRun", "OpenWhenRun", "FocusMode", "Mode"}
 
 
 # ===================================
@@ -100,9 +122,13 @@ def describe_type(value_type, enums_by_id):
         result["member"] = inner
         return result
 
-    if kind == "primitive" or kind == "foundation" or kind == "intents" or kind == "searchCriteria":
-        # Apple's numeric type codes: kept raw until we decode them against known actions.
-        result["typeCode"] = wrapper.get("typeIdentifier")
+    if kind in ("primitive", "foundation", "intents", "searchCriteria"):
+        code = wrapper.get("typeIdentifier")
+        names = {"primitive": PRIMITIVE_TYPES, "foundation": FOUNDATION_TYPES, "intents": INTENTS_TYPES, "searchCriteria": SEARCH_CRITERIA_TYPES}[kind]
+        result["typeCode"] = code
+        result["typeName"] = names.get(code, "unknown(" + str(code) + ")")
+        if result["typeName"].startswith("unknown"):
+            dev_log("type", "undecoded type code", {"kind": kind, "code": code})
     elif kind == "entity":
         result["entity"] = wrapper.get("typeName")
     elif kind == "linkEnumeration":
@@ -194,7 +220,7 @@ def toolkit_param_keys(conn):
 
 
 def cross_check(actions, tools):
-    stats = {"match": 0, "mismatch": 0, "notInToolKit": 0}
+    stats = {"match": 0, "matchPlusSystemKeys": 0, "mismatch": 0, "notInToolKit": 0}
     mismatches = []
     for a in actions:
         candidates = tools.get(a["intentIdentifier"])
@@ -206,6 +232,9 @@ def cross_check(actions, tools):
         if any(file_keys == c for c in candidates):
             stats["match"] += 1
             a["toolkitCheck"] = "match"
+        elif any(file_keys <= c and (c - file_keys) <= SYSTEM_KEYS for c in candidates):
+            stats["matchPlusSystemKeys"] += 1
+            a["toolkitCheck"] = "matchPlusSystemKeys"
         else:
             stats["mismatch"] += 1
             a["toolkitCheck"] = "mismatch"
@@ -251,7 +280,7 @@ def main():
     if args.toolkit:
         conn, db_path, version = open_toolkit(args.toolkit)
         stats, mismatches = cross_check(actions, toolkit_param_keys(conn))
-        check = {"stats": stats, "mismatches": mismatches[:50]}
+        check = {"stats": stats, "mismatches": mismatches}
         toolkit_info = {"file": os.path.basename(db_path), "schemaVersion": version}
         dev_log("check", "cross-check complete", stats)
 
