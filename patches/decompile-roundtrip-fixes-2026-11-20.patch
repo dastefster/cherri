@@ -1,0 +1,81 @@
+--- a/decompile.go	2026-11-20 09:48:25.202068037 +0000
++++ b/decompile.go	2026-11-20 09:48:25.203544575 +0000
+@@ -103,7 +103,14 @@
+ 
+ 			var endingUUID, uuidOK = params["UUID"].(string)
+ 			var grouping, groupingOK = params["GroupingIdentifier"].(string)
+-			if !uuidOK || !groupingOK || uuids[endingUUID] == "" {
++			if !uuidOK || !groupingOK {
++				continue
++			}
++			// A result that only a Set Variable reads has no name yet, since nothing else referenced it.
++			if uuids[endingUUID] == "" && slices.Contains(varUUIDs, endingUUID) {
++				nameVariableInput(endingUUID)
++			}
++			if uuids[endingUUID] == "" {
+ 				continue
+ 			}
+ 			controlFlowNames[grouping] = uuids[endingUUID]
+@@ -1121,18 +1128,18 @@
+ 	}
+ }
+ 
+-func escapeString(value string) string {
+-	var escapes = map[string]string{
+-		"\n": "\\n",
+-		"\t": "\\t",
+-		"\r": "\\r",
+-		"\"": `\"`,
+-	}
+-	for chr, e := range escapes {
+-		value = strings.ReplaceAll(value, chr, e)
+-	}
++// stringEscaper escapes in a single pass so a backslash it adds is never escaped again. A backslash has to be escaped
++// too: the parser drops the backslash from any unknown escape, which silently breaks regular expressions.
++var stringEscaper = strings.NewReplacer(
++	`\`, `\\`,
++	"\n", `\n`,
++	"\t", `\t`,
++	"\r", `\r`,
++	`"`, `\"`,
++)
+ 
+-	return value
++func escapeString(value string) string {
++	return stringEscaper.Replace(value)
+ }
+ 
+ func decompValueObject(value map[string]interface{}) string {
+--- a/action.go	2026-11-20 09:48:25.205566630 +0000
++++ b/action.go	2026-11-20 09:48:25.207055290 +0000
+@@ -445,9 +445,17 @@
+ 			return
+ 		}
+ 		if argValueType != param.validType && param.validType != Variable && getVar.variableType != Ask {
++			// A control flow result or an action with no declared output has no known type, and Shortcuts types it at run time.
++			if argValueType == "" {
++				return
++			}
+ 			if param.validType == String && convertsToText(argValueType) {
+ 				return
+ 			}
++			// Shortcuts reads JSON text as a dictionary on its own, and imported shortcuts depend on it.
++			if param.validType == Dict && argValueType == String {
++				return
++			}
+ 			if argValueType == Float && param.validType == Integer {
+ 				return
+ 			}
+--- a/actions_scriptable.go	2026-11-20 09:48:25.208778885 +0000
++++ b/actions_scriptable.go	2026-11-20 09:48:25.210057176 +0000
+@@ -261,6 +261,10 @@
+ 				arguments[i] = decompScriptableItems(value)
+ 			default:
+ 				arguments[i] = decompValue(value)
++				// The parameter takes a variable, so a literal won't compile, and Shortcuts stores "none" as an empty list.
++				if key == "parameter" && (arguments[i] == "[]" || arguments[i] == "{}") {
++					arguments[i] = ""
++				}
+ 			}
+ 		}
+ 
