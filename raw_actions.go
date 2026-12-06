@@ -37,12 +37,20 @@ func defineRawAction() {
 const appIntentDescriptorKey = "AppIntentDescriptor"
 
 func handleRawParams(params map[string]any) {
+	var _, isAppIntent = params[appIntentDescriptorKey]
 	for key, value := range params {
 		// Shortcuts reads the descriptor as a plain dictionary. Converting it to the dictionary field format used for
 		// other nested values makes Shortcuts (and its own signing tool) reject the action.
 		if _, plain := value.(map[string]any); plain && key == appIntentDescriptorKey {
 			continue
 		}
+
+		// An app's entity (like the device Tailscale's Ping keeps) is a plain dictionary too. Wrapped as a dictionary
+		// field, Shortcuts does not recognize it and asks for the entity again every run.
+		if entity, plain := value.(map[string]any); plain && isAppIntent && !isTypedShortcutValue(entity) {
+			continue
+		}
+
 		params[key] = normalizeRawActionParamValue(value)
 	}
 }

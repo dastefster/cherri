@@ -224,6 +224,108 @@ func TestDecompileTextPartsKeepsEmptyCustomSeparator(t *testing.T) {
 	}
 }
 
+// A plain dictionary parameter, like the device Tailscale's Ping keeps, has to survive into the rawAction untouched.
+// Shortcuts' wrapped text values still go through the decompiler.
+func TestRawParametersKeepPlainEntity(t *testing.T) {
+	defer resetParser()
+	var entity = map[string]any{
+		"identifier": "3204945616648834",
+		"title":      map[string]any{"key": "funnel-ingress-node"},
+		"subtitle":   map[string]any{"key": "funnel-ingress-node"},
+		"symbol":     map[string]any{"systemName": "server.rack"},
+	}
+	var processed = processRawParameters(map[string]any{
+		"UUID":   "ignored",
+		"device": entity,
+		"text": map[string]any{
+			"Value":               map[string]any{"string": "hello"},
+			"WFSerializationType": "WFTextTokenString",
+		},
+	})
+
+	var device, isMap = processed["device"].(map[string]any)
+	if !isMap || device["identifier"] != "3204945616648834" {
+		t.Fatalf("expected the entity to be kept as a plain map, got %#v", processed["device"])
+	}
+	if _, isWrapped := processed["text"].(map[string]any); isWrapped {
+		t.Fatalf("expected the wrapped text value to be decompiled, got %#v", processed["text"])
+	}
+	if _, found := processed["UUID"]; found {
+		t.Fatalf("expected UUID to be left out of the raw parameters")
+	}
+}
+
+// The compiler writes a rawAction dictionary as a wrapped dictionary field value with nested items one level shallower
+// than Shortcuts does. Importing a shortcut Cherri compiled itself crashed on that, and the entity came back as a string.
+func TestRawParametersUnwrapCompiledDictionary(t *testing.T) {
+	defer resetParser()
+	var text = func(value string) map[string]any {
+		return map[string]any{
+			"Value":               map[string]any{"string": value},
+			"WFSerializationType": "WFTextTokenString",
+		}
+	}
+	var processed = processRawParameters(map[string]any{
+		"device": map[string]any{
+			"WFSerializationType": "WFDictionaryFieldValue",
+			"Value": map[string]any{
+				"WFDictionaryFieldValueItems": []any{
+					map[string]any{"WFKey": text("identifier"), "WFValue": text("3204945616648834")},
+					map[string]any{
+						"WFItemType": 1,
+						"WFKey":      text("title"),
+						"WFValue": map[string]any{
+							"WFSerializationType": "WFDictionaryFieldValue",
+							"Value": map[string]any{
+								"WFDictionaryFieldValueItems": []any{
+									map[string]any{"WFKey": text("key"), "WFValue": text("funnel-ingress-node")},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	})
+
+	var device, isMap = processed["device"].(map[string]interface{})
+	if !isMap || device["identifier"] != "3204945616648834" {
+		t.Fatalf("expected the wrapped dictionary to come back as a map, got %#v", processed["device"])
+	}
+	var title, titleIsMap = device["title"].(map[string]interface{})
+	if !titleIsMap || title["key"] != "funnel-ingress-node" {
+		t.Fatalf("expected the nested dictionary to come back as a map, got %#v", device["title"])
+	}
+}
+
+// Shortcuts only recognizes an app's entity (Tailscale Ping's device) when it is stored as a plain dictionary. Other
+// dictionaries in a rawAction still become dictionary fields, because that is what Shortcuts' own actions store.
+func TestRawActionKeepsEntityPlainForAppIntents(t *testing.T) {
+	defer resetParser()
+	var entity = func() map[string]any {
+		return map[string]any{
+			"identifier": "3204945616648834",
+			"title":      map[string]any{"key": "funnel-ingress-node"},
+		}
+	}
+
+	var appIntent = map[string]any{
+		appIntentDescriptorKey: map[string]any{"BundleIdentifier": "io.tailscale.ipn.macsys"},
+		"device":               entity(),
+	}
+	handleRawParams(appIntent)
+	var device, isPlain = appIntent["device"].(map[string]any)
+	if !isPlain || device["identifier"] != "3204945616648834" {
+		t.Fatalf("expected the entity to stay a plain dictionary for an app intent, got %#v", appIntent["device"])
+	}
+
+	var builtIn = map[string]any{"WFItems": entity()}
+	handleRawParams(builtIn)
+	if _, stillPlain := builtIn["WFItems"].(map[string]any); stillPlain {
+		t.Fatalf("expected a dictionary on a built-in action to become a dictionary field, got %#v", builtIn["WFItems"])
+	}
+}
+
 func TestSanitizeIdentifierWhitespaceOnly(t *testing.T) {
 	identifier := " "
 	sanitizeIdentifier(&identifier)

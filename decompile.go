@@ -1085,7 +1085,13 @@ func decompDictionaryItem(item WFDictionaryFieldValueItem) any {
 	case itemTypeDict:
 		var dictionaryItems []WFDictionaryFieldValueItem
 		var value = itemValueMap["Value"].(map[string]interface{})
-		mapToStruct(value["Value"].(map[string]interface{})["WFDictionaryFieldValueItems"], &dictionaryItems)
+		// Shortcuts wraps the items of a nested dictionary one level deeper than the compiler writes them for a
+		// rawAction parameter, and assuming the deeper form crashed the import of a shortcut Cherri compiled itself.
+		var itemsHolder = value
+		if inner, nested := value["Value"].(map[string]interface{}); nested {
+			itemsHolder = inner
+		}
+		mapToStruct(itemsHolder["WFDictionaryFieldValueItems"], &dictionaryItems)
 		itemValue = decompDictionaryItems(dictionaryItems)
 	default:
 		itemValue = itemStringValue
@@ -1542,6 +1548,22 @@ func processRawParameters(params map[string]any) map[string]any {
 		}
 
 		if value != nil && reflect.TypeOf(value).Kind() == reflect.Map {
+			// An app entity (like the device chosen in Tailscale's Ping) is also a plain dictionary. It has none of the
+			// markers decompValueObject reads, so it came out as "" and the action asked for the entity again.
+			if plain, isPlain := value.(map[string]interface{}); isPlain && !isTypedShortcutValue(plain) {
+				processed[key] = value
+				continue
+			}
+
+			// A dictionary the compiler wrapped (the same entity after a trip through Cherri) would otherwise come back
+			// as one escaped JSON string, which compiles as text instead of as the dictionary it was.
+			if items, found := wrappedDictionaryItems(value.(map[string]interface{})); found {
+				decompilingDictionary = true
+				processed[key] = decompDictionaryItems(items)
+				decompilingDictionary = false
+				continue
+			}
+
 			decompilingDictionary = true
 			processed[key] = decompValueObject(value.(map[string]interface{}))
 			decompilingDictionary = false
@@ -1552,6 +1574,33 @@ func processRawParameters(params map[string]any) map[string]any {
 	}
 
 	return processed
+}
+
+// wrappedDictionaryItems returns the items of a dictionary field value, whether Shortcuts wrote it with the items one
+// level inside Value or directly on the map.
+func wrappedDictionaryItems(value map[string]interface{}) (items []WFDictionaryFieldValueItem, found bool) {
+	if inner, nested := value["Value"].(map[string]interface{}); nested {
+		value = inner
+	}
+	if value["WFDictionaryFieldValueItems"] == nil {
+		return nil, false
+	}
+
+	mapToStruct(value["WFDictionaryFieldValueItems"], &items)
+
+	return items, true
+}
+
+// isTypedShortcutValue reports whether a parameter map is one of the wrapped value shapes Shortcuts writes for text
+// with variables, attachments and dictionary fields. Anything without these markers is plain data to keep as written.
+func isTypedShortcutValue(value map[string]interface{}) bool {
+	for _, marker := range []string{"Value", "Type", "WFSerializationType", "WFDictionaryFieldValueItems"} {
+		if _, found := value[marker]; found {
+			return true
+		}
+	}
+
+	return false
 }
 
 func matchAction(action *ShortcutAction) (name string, definition actionDefinition) {
