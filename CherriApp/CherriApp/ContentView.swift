@@ -1,7 +1,7 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.49 BUILD 2026-12-02 18:50
-// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen.
+// v0.0.50 BUILD 2026-12-06 16:26
+// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -308,7 +308,10 @@ struct ContentView: View {
         } message: {
             Text("Importing \"\(pendingImport?.name ?? "this shortcut")\" will replace everything in the editor.")
         }
-        .alert("Some Actions Aren't Supported Yet", isPresented: $showingUnsupportedNotice) {
+        .alert(unsupportedNotice.title, isPresented: $showingUnsupportedNotice) {
+            if unsupportedNotice.offersOpenActions {
+                Button("Open Actions") { openActionsApp() }
+            }
             Button("Tell Support") {
                 if let imported = unsupportedImport {
                     let details = "Unsupported actions on import: \(imported.unsupportedActions.joined(separator: ", ")) | Link: \(imported.link)"
@@ -317,8 +320,7 @@ struct ContentView: View {
             }
             Button("OK", role: .cancel) {}
         } message: {
-            let actions = unsupportedImport?.unsupportedActions ?? []
-            Text("\"\(unsupportedImport?.name ?? "This shortcut")\" uses \(actions.count == 1 ? "an action" : "\(actions.count) actions") Cherri Shortcuts doesn't support yet:\n\n\(actions.joined(separator: "\n"))\n\nThey're kept in your code as rawAction lines, so they may lose their settings or not work once compiled.")
+            Text(unsupportedNotice.message)
         }
         .alert("Restore Cleared Code?", isPresented: $showingRestoreConfirm) {
             Button("Restore") { swapInClearedCode() }
@@ -591,6 +593,25 @@ struct ContentView: View {
         unsupportedImport = imported
         // The import sheet or the replace alert may still be leaving, and an alert presented over them can be dropped.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showingUnsupportedNotice = true }
+    }
+
+    // ===================================
+    // UNSUPPORTED ACTIONS NOTICE
+    // ===================================
+
+    private var unsupportedNotice: UnsupportedActionNotice {
+        UnsupportedActionNotice.make(
+            shortcutName: unsupportedImport?.name ?? "",
+            identifiers: unsupportedImport?.unsupportedActions ?? []
+        )
+    }
+
+    // iOS reports back when nothing on this phone can open the link, which is the only sign the app isn't installed. Then the App Store page opens instead.
+    private func openActionsApp() {
+        UIApplication.shared.open(UnsupportedActionNotice.actionsURL) { opened in
+            guard !opened else { return }
+            UIApplication.shared.open(UnsupportedActionNotice.actionsStoreURL)
+        }
     }
 
     // ===================================

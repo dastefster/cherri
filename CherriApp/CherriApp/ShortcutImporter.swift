@@ -16,8 +16,9 @@ enum ShortcutImporter {
     struct Imported {
         let name: String
         let code: String
-        // Actions Cherri doesn't know come back as rawAction("identifier", ...), which can lose settings and may not
-        // run once compiled, so the editor warns about them. Each identifier is listed once, in the order found.
+        // Actions Cherri doesn't know come back as rawAction("identifier", ...). Their settings are kept as written (checked
+        // for the Actions app's Counter and Tailscale's device), but the editor still tells the person where they come from
+        // (UnsupportedActionNotice). Each identifier is listed once, in the order found.
         let unsupportedActions: [String]
         let link: String
     }

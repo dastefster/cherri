@@ -53,4 +53,65 @@ struct CherriAppTests {
         #expect(missing.isEmpty, "Indexed glyphs with no image: \(missing.sorted())")
     }
 
+    // ===================================
+    // UNSUPPORTED ACTION NOTICE
+    // ===================================
+
+    private static let sampleCatalog = ThirdPartyActionCatalog(actions: [
+        "com.sindresorhus.Actions.CounterIntent": ThirdPartyAction(app: "Actions", title: "Counter", hasEntity: false, bundleID: "com.sindresorhus.Actions"),
+        "io.tailscale.ipn.macsys.PingAppIntent": ThirdPartyAction(app: "Tailscale", title: "Ping Device", hasEntity: true, bundleID: "io.tailscale.ipn.macsys"),
+    ])
+
+    @Test func noticeForActionsAppOffersButtonAndRestartTip() {
+        let notice = UnsupportedActionNotice.make(shortcutName: "Count", identifiers: ["com.sindresorhus.Actions.CounterIntent"], catalog: Self.sampleCatalog)
+        #expect(notice.offersOpenActions)
+        #expect(notice.message.contains("Actions app"))
+        #expect(notice.message.contains("restart your device"))
+        #expect(notice.message.contains("• Counter"))
+        #expect(!notice.message.contains("choose it again"))
+    }
+
+    @Test func noticeForOtherAppHidesButtonAndTipsEntity() {
+        let notice = UnsupportedActionNotice.make(shortcutName: "Ping", identifiers: ["io.tailscale.ipn.macsys.PingAppIntent"], catalog: Self.sampleCatalog)
+        #expect(!notice.offersOpenActions)
+        #expect(notice.message.contains("Tailscale"))
+        #expect(notice.message.contains("choose it again"))
+    }
+
+    @Test func noticeForMixedAppsHidesButton() {
+        let notice = UnsupportedActionNotice.make(shortcutName: "Both", identifiers: ["com.sindresorhus.Actions.CounterIntent", "io.tailscale.ipn.macsys.PingAppIntent"], catalog: Self.sampleCatalog)
+        #expect(!notice.offersOpenActions)
+        #expect(notice.message.contains("other apps"))
+    }
+
+    @Test func noticeForUnknownKeepsIdentifierAndMakesNoAppClaim() {
+        let notice = UnsupportedActionNotice.make(shortcutName: "Mystery", identifiers: ["is.workflow.actions.somethingnew"], catalog: Self.sampleCatalog)
+        #expect(!notice.offersOpenActions)
+        #expect(notice.message.contains("is.workflow.actions.somethingnew"))
+        #expect(!notice.message.contains("Actions app"))
+        #expect(!notice.message.contains("kept as written"))
+    }
+
+    @Test func noticeCapsLongLists() {
+        let identifiers = (1...10).map { "unknown.app.Action\($0)" }
+        let notice = UnsupportedActionNotice.make(shortcutName: "Long", identifiers: identifiers, catalog: Self.sampleCatalog)
+        #expect(notice.message.contains("…and 4 more"))
+        #expect(!notice.message.contains("Action7"))
+    }
+
+    @Test func bundledCatalogLoadsAndKnowsCounter() {
+        let catalog = ThirdPartyActionCatalog.bundled
+        let entry = catalog.action(for: "com.sindresorhus.Actions.CounterIntent")
+        #expect(entry?.app == "Actions")
+        #expect(entry?.bundleID == UnsupportedActionNotice.actionsAppBundleID)
+        // All 745 rows should be readable, not just most of them.
+        #expect(catalog.actions.count == 745)
+    }
+
+    @Test func catalogKeepsGoodRowsWhenOneRowIsBroken() {
+        let json = #"{"a.Good":["App","Good",0,"a"],"a.Bad":["App",null,0,"a"]}"#
+        let catalog = ThirdPartyActionCatalog.decode(Data(json.utf8))
+        #expect(catalog.action(for: "a.Good")?.title == "Good")
+        #expect(catalog.action(for: "a.Bad") == nil)
+    }
 }
