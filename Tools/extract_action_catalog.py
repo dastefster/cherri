@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # ===================================
 # Action Catalog Extractor
-# v0.0.3 BUILD 2026-12-05 07:50
+# v0.0.4 BUILD 2026-12-10 15:10
 # Reads App Intents metadata (extract.actionsdata) from installed Mac apps and cross-checks it against Shortcuts' ToolKit database, then writes one catalog JSON of third-party actions (identifier, parameter keys, titles, optional flags, types, enum cases).
 # dev by @dastefster 🍒🔨
 # ===================================
@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 # CONSTANTS
 # ===================================
 
-VERSION = "v0.0.3"
+VERSION = "v0.0.4"
 CATALOG_SCHEMA = 1
 
 # ToolKit's schema version this script was written against. A different value
@@ -173,10 +173,11 @@ def parse_actionsdata(path):
             }
             params.append(entry)
 
-        # identifier shape confirmed against a real shortcut: "<bundle id>.<intent id>"
+        # Identifier shape confirmed against real shortcuts: "<app bundle id>.<intent id>". An intent that lives in an extension (Actions' Intents Extension, say) still carries the APP's id on the phone, so the extension's own id is only kept for reference.
         owning_bundle = bundle["bundleIdentifier"]
+        app_bundle = app["bundleIdentifier"]
         actions.append({
-            "actionIdentifier": (owning_bundle + "." + intent_id) if owning_bundle else None,
+            "actionIdentifier": (app_bundle + "." + intent_id) if app_bundle else None,
             "intentIdentifier": intent_id,
             "bundleIdentifier": owning_bundle,
             "appBundleIdentifier": app["bundleIdentifier"],
@@ -188,6 +189,31 @@ def parse_actionsdata(path):
             "parameters": params,
         })
     return actions
+
+
+# ===================================
+# DEDUPE
+# ===================================
+
+# Several extensions (widgets especially) can declare the same intent as the main app, and now that all of them share the app's id they would collide. The main app's entry wins; between two extensions, the first one in path order stays.
+def dedupe_actions(actions):
+    kept = {}
+    dropped = 0
+    for a in actions:
+        key = a["actionIdentifier"]
+        if key is None:
+            kept[id(a)] = a
+            continue
+        existing = kept.get(key)
+        if existing is None:
+            kept[key] = a
+        elif existing["isExtension"] and not a["isExtension"]:
+            kept[key] = a
+            dropped += 1
+        else:
+            dropped += 1
+    dev_log("dedupe", "collapsed duplicate identifiers", {"dropped": dropped, "kept": len(kept)})
+    return list(kept.values())
 
 
 # ===================================
@@ -274,6 +300,8 @@ def main():
         except Exception as err:
             unreadable.append({"path": path, "error": str(err)})
             dev_log("parse", "failed to parse", {"path": path, "error": str(err)})
+
+    actions = dedupe_actions(actions)
 
     check = None
     toolkit_info = None

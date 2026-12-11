@@ -104,8 +104,24 @@ struct CherriAppTests {
         let entry = catalog.action(for: "com.sindresorhus.Actions.CounterIntent")
         #expect(entry?.app == "Actions")
         #expect(entry?.bundleID == UnsupportedActionNotice.actionsAppBundleID)
-        // All 745 rows should be readable, not just most of them.
-        #expect(catalog.actions.count == 745)
+        // All 718 rows should be readable, not just most of them.
+        #expect(catalog.actions.count == 718)
+    }
+
+    // The Actions app keeps 141 of its intents in an extension, but a phone's shortcut names them with the APP's id. Filed under the extension's id, these were all treated as unknown.
+    @Test func extensionIntentsAreKnownByTheAppsId() {
+        let catalog = ThirdPartyActionCatalog.bundled
+        let entry = catalog.action(for: "com.sindresorhus.Actions.IsBluetoothOnIntent")
+        #expect(entry?.bundleID == UnsupportedActionNotice.actionsAppBundleID)
+        #expect(catalog.action(for: "com.sindresorhus.Actions.Intents-Extension.IsBluetoothOnIntent") == nil)
+
+        let notice = UnsupportedActionNotice.make(
+            shortcutName: "Bluetooth",
+            identifiers: ["com.sindresorhus.Actions.IsBluetoothOnIntent", "com.sindresorhus.Actions.DateToUnixTimeIntent"],
+            catalog: catalog
+        )
+        #expect(notice.offersOpenActions)
+        #expect(!notice.message.contains("com.sindresorhus.Actions.IsBluetoothOnIntent"))
     }
 
     @Test func catalogKeepsGoodRowsWhenOneRowIsBroken() {
