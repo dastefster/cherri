@@ -1,7 +1,7 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.50 BUILD 2026-12-06 16:26
-// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app.
+// v0.0.53 BUILD 2026-12-10 15:04
+// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -39,6 +39,8 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var showingClearConfirm = false
     @State private var showingRestoreConfirm = false
+    // Whether the clipboard holds text right now. Asking this never triggers iOS's "Allow Paste" prompt; reading the text itself does.
+    @State private var clipboardHasText = false
     @State private var showingImport = false
     @State private var showingStyle = false
     // An import waits here while the replace-your-code question is on screen.
@@ -150,6 +152,17 @@ struct ContentView: View {
                                 }
                                 .accessibilityLabel("Restore cleared code")
                             }
+
+                            // Our own button instead of Apple's PasteButton, whose look can't be styled (it dimmed and grew a box after a paste). Reading the clipboard on tap can show iOS's "Allow Paste" prompt; that's the price of controlling the look. Right of Restore so the trash never moves.
+                            Button(action: pasteFromClipboard) {
+                                Image(systemName: "doc.on.clipboard")
+                                    .foregroundStyle(clipboardHasText ? Color.accentColor : Color.secondary)
+                            }
+                            .disabled(!clipboardHasText)
+                            .accessibilityLabel("Replace code with clipboard")
+                            .onAppear { refreshClipboardState() }
+                            .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in refreshClipboardState() }
+                            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in refreshClipboardState() }
 
                             Button(action: {
                                 editor.textView?.resignFirstResponder()
@@ -625,6 +638,31 @@ struct ContentView: View {
         } else {
             showingRestoreConfirm = true
         }
+    }
+
+    private func refreshClipboardState() {
+        clipboardHasText = UIPasteboard.general.hasStrings
+    }
+
+    // The read happens here, on the tap, so iOS can ask "Allow Paste" at the moment the user expects it.
+    private func pasteFromClipboard() {
+        guard let pasted = UIPasteboard.general.string else {
+            refreshClipboardState()
+            return
+        }
+        replaceWithClipboard(pasted)
+    }
+
+    // Same safety net as Clear: the code being replaced is saved to the restore slot first, so one tap on Restore brings it back. Text that isn't code isn't judged here; the compile error says so.
+    private func replaceWithClipboard(_ pasted: String) {
+        // Nothing to paste: leave the editor alone rather than wipe it for no reason.
+        guard !pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        editor.textView?.resignFirstResponder()
+        // Only when there is something to save, so replacing an empty editor never wipes the backup.
+        if !source.isEmpty { clearedBackup = source }
+        source = pasted
+        // Written now, like Restore, so a quit right after can't lose the pasted code.
+        sourceStore.flush()
     }
 
     // A swap, not an overwrite: whatever was in the editor becomes the cleared copy, so nothing is ever lost and a second tap undoes the first.
