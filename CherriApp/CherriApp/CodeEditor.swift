@@ -1,6 +1,6 @@
 // ===================================
 // Code Editor
-// v0.0.16 BUILD 2026-11-29 17:38
+// v0.0.17 BUILD 2026-12-15 19:55
 // Cursor-aware text editor (a UIKit text view inside SwiftUI) so actions and values land where the cursor is, not at the end. A quick swipe down on the editor dismisses the keyboard. Undo and redo buttons ride above the keyboard and shaking the phone asks to undo, like everywhere else in iOS. The editor keeps its own undo history: a line, a paste or a picker insert is one step.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -674,7 +674,8 @@ struct CodeEditor: UIViewRepresentable {
             appliedStyleKey = style.key
         }
 
-        // Adds Copy as Actions next to the system's own Cut/Copy/Paste. It only shows with a selection, since there is nothing to turn into actions otherwise.
+        // Adds Copy as Actions right after the system's Cut/Copy group. It only shows with a selection, since there is nothing to turn into actions otherwise.
+        // It used to go at the very end of the menu, where iOS 27 pushes it below Share and half off the screen, so people never found it.
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
             guard range.length > 0, let onCopyAsActions else { return UIMenu(children: suggestedActions) }
 
@@ -682,7 +683,15 @@ struct CodeEditor: UIViewRepresentable {
                 onCopyAsActions(range)
             }
 
-            return UIMenu(children: suggestedActions + [copyAsActions])
+            // An inline menu keeps its own divider in the list and flattens into the compact bubble.
+            let group = UIMenu(options: .displayInline, children: [copyAsActions])
+
+            // If the system's edit group can't be found, the front of the menu is still better than the end.
+            var elements = suggestedActions
+            let editGroup = elements.firstIndex { ($0 as? UIMenu)?.identifier == .standardEdit }
+            elements.insert(group, at: editGroup.map { $0 + 1 } ?? 0)
+
+            return UIMenu(children: elements)
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
