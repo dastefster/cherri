@@ -62,6 +62,61 @@ var setSilentModeIntent = appIntent{
 	appIntentIdentifier: "SetSilentModeAction",
 }
 
+var generateImageIntent = appIntent{
+	name:                "Playground",
+	bundleIdentifier:    "com.apple.GenerativePlaygroundApp",
+	appIntentIdentifier: "GenerateImageIntent",
+}
+
+var openVisualIntelligenceIntent = appIntent{
+	name:                "Siri",
+	bundleIdentifier:    "com.apple.siri",
+	appIntentIdentifier: "VisualIntelligenceCameraLaunch",
+}
+
+// imagePlaygroundStyle is one entry of Create Image's Style menu, as Shortcuts stores it.
+type imagePlaygroundStyle struct {
+	identifier string
+	title      string
+	// Styles from before iOS 27 keep their title as plain text. From iOS 27 it is a localized {"key": ...} dictionary.
+	legacy bool
+}
+
+// imagePlaygroundStyles maps the names Cherri accepts to the style each one writes. Read from the iOS 27 Create Image
+// action's Style menu, which lists exactly these six. Animation is the menu's default, so it is written by leaving style out.
+var imagePlaygroundStyles = map[string]imagePlaygroundStyle{
+	"any":          {identifier: "any", title: "Any Style"},
+	"genmoji":      {identifier: "emoji", title: "Genmoji"},
+	"illustration": {identifier: "illustration", title: "Illustration"},
+	"sketch":       {identifier: "sketch", title: "Sketch"},
+	"chatgpt":      {identifier: "z_external_provider_com.apple.gms.GenerativePartnerPrototypeExtension.GenerativePartnerPrototypeIntentChatGPT", title: "ChatGPT"},
+	"animation":    {identifier: "animation", title: "Animation", legacy: true},
+}
+
+// imagePlaygroundStyleValue is the style dictionary Shortcuts expects for the style named.
+func imagePlaygroundStyleValue(name string) map[string]any {
+	var style = imagePlaygroundStyles[name]
+	if style.legacy {
+		return map[string]any{"identifier": style.identifier, "title": style.title, "subtitle": style.title}
+	}
+
+	return map[string]any{
+		"identifier": style.identifier,
+		"title":      map[string]any{"key": style.title},
+		"subtitle":   map[string]any{"key": style.title},
+	}
+}
+
+// imagePlaygroundStyleName is the reverse: the name Cherri uses for the style identifier found in a shortcut.
+func imagePlaygroundStyleName(identifier string) (name string, found bool) {
+	for styleName, style := range imagePlaygroundStyles {
+		if style.identifier == identifier {
+			return styleName, true
+		}
+	}
+	return "", false
+}
+
 // actions is the data structure that determines every action the compiler knows about.
 // The key determines the identifier of the identifier that must be used in the syntax, it's value defines its behavior, etc. using an actionDefinition.
 var actions = map[string]*actionDefinition{
@@ -1165,7 +1220,8 @@ var actions = map[string]*actionDefinition{
 			}
 		},
 		decomp: func(action *ShortcutAction) (arguments []string) {
-			var listItems = action.WFWorkflowActionParameters["WFItems"].([]interface{})
+			// A List with nothing in it has no WFItems key at all.
+			var listItems, _ = action.WFWorkflowActionParameters["WFItems"].([]interface{})
 			for _, item := range listItems {
 				var itemValue = item
 				if reflect.TypeOf(item).String() != "string" {
@@ -1828,12 +1884,13 @@ var actions = map[string]*actionDefinition{
 	"generateImage": {
 		doc: selfDoc{
 			title:       "Create Image using Image Playground",
-			description: "Generate an Image with a prompt using the Image Playground app.",
+			description: "Generate an Image with a prompt using the Image Playground app. Style is one of any, animation, genmoji, illustration, sketch or chatgpt. Save to library is always, askWhenRun or never.",
 			category:    "intelligence",
 			subcategory: "Image Playground",
 		},
 		appIdentifier: "com.apple.GenerativePlaygroundApp",
 		identifier:    "GenerateImageIntent",
+		appIntent:     generateImageIntent,
 		parameters: []parameterDefinition{
 			{
 				name:      "prompt",
@@ -1847,67 +1904,85 @@ var actions = map[string]*actionDefinition{
 				optional:  true,
 			},
 			{
-				name:         "style",
-				validType:    String,
-				defaultValue: "animation",
-				optional:     true,
-				enum:         "imagePlaygroundStyle",
+				name:      "style",
+				validType: String,
+				optional:  true,
+				enum:      "imagePlaygroundStyle",
 			},
 			{
-				name:         "saveToPlayground",
+				name:         "saveToLibrary",
 				validType:    String,
-				key:          "saveToPlayground",
+				key:          "saveToLibrary",
 				enum:         "saveToPlaygroundBehavior",
 				defaultValue: "always",
 				optional:     true,
 			},
 		},
 		appendParamsFunc: func(args []actionArgument) map[string]any {
-			if len(args) < 3 {
+			if len(args) < 3 || args[2].valueType == Nil {
 				return map[string]any{}
 			}
 
-			var title string
-			var subtitle string
-			var style = argumentValue(args, 2)
-			if args[2].valueType == String {
-				style = getArgValue(args[2])
-				switch style {
-				case "chatgpt":
-					style = "z_external_provider"
-					title = "ChatGPT"
-					subtitle = "ChatGPT"
-				case "chatgpt_oil_painting":
-					style = "z_external_provider_1"
-					title = "Oil Painting (ChatGPT)"
-					subtitle = "Oil Painting (ChatGPT)"
-				case "chatgpt_watercolor":
-					style = "z_external_provider_2"
-					title = "Watercolor (ChatGPT)"
-					subtitle = "Watercolor (ChatGPT)"
-				case "chatgpt_vector":
-					style = "z_external_provider_3"
-					title = "Vector (ChatGPT)"
-					subtitle = "Vector (ChatGPT)"
-				case "chatgpt_anime":
-					style = "z_external_provider_4"
-					title = "Anime (ChatGPT)"
-					subtitle = "Anime (ChatGPT)"
-				case "chatgpt_print":
-					style = "z_external_provider_5"
-					title = "Print (ChatGPT)"
-					subtitle = "Print (ChatGPT)"
+			// Animation is what Shortcuts picks when no style is stored, so omitting the key is the exact way to ask for it.
+			if args[2].valueType == String && getArgValue(args[2]).(string) == "animation" {
+				return map[string]any{}
+			}
+
+			// A style held in a variable can't be looked up, so it is passed through as the identifier.
+			if args[2].valueType != String {
+				return map[string]any{
+					"style": map[string]any{"identifier": argumentValue(args, 2)},
 				}
 			}
 
 			return map[string]any{
-				"style": map[string]any{
-					"identifier": style,
-					"subtitle":   subtitle,
-					"title":      title,
-				},
+				"style": imagePlaygroundStyleValue(getArgValue(args[2]).(string)),
 			}
 		},
+		decomp: func(action *ShortcutAction) (arguments []string) {
+			var parameters = action.WFWorkflowActionParameters
+
+			var image = "nil"
+			// A picture chosen from Files is stored as a pointer to that file, which Cherri can't write. A variable it can.
+			if imageValue, isMap := parameters["image"].(map[string]interface{}); isMap && imageValue["fileLocation"] == nil {
+				image = decompValue(imageValue)
+			}
+
+			var style = "nil"
+			if styleValue, isMap := parameters["style"].(map[string]interface{}); isMap {
+				if identifier, isText := styleValue["identifier"].(string); isText {
+					if name, found := imagePlaygroundStyleName(identifier); found {
+						style = fmt.Sprintf("\"%s\"", name)
+					}
+				}
+			}
+
+			var save = "nil"
+			for _, key := range []string{"saveToLibrary", "saveToPlayground"} {
+				if saveValue, isText := parameters[key].(string); isText {
+					save = fmt.Sprintf("\"%s\"", saveValue)
+					break
+				}
+			}
+
+			arguments = []string{decompValue(parameters["prompt"]), image, style, save}
+			for len(arguments) > 1 && arguments[len(arguments)-1] == "nil" {
+				arguments = arguments[:len(arguments)-1]
+			}
+			return
+		},
+	},
+	"openVisualIntelligence": {
+		doc: selfDoc{
+			title:       "Open Visual Intelligence",
+			description: "Open the Visual Intelligence camera.",
+			category:    "intelligence",
+			subcategory: "Visual Intelligence",
+		},
+		appIdentifier: "com.apple.siri",
+		identifier:    "VisualIntelligenceCameraLaunch",
+		appIntent:     openVisualIntelligenceIntent,
+		nonMacOnly:    true,
 	},
 }
 

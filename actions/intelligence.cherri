@@ -3,6 +3,7 @@ Apple Intelligence actions.
 */
 
 enum generativeResultType {
+    'Automatic',
     'Text',
     'Number',
     'Date',

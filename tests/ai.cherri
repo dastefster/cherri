@@ -14,8 +14,34 @@ show("{chatGPTResult}")
 
 const image1 = generateImage("Two cherries on a stem")
 quicklook(image1)
-const image2 = generateImage("Two cherries on a stem", nil, "chatgpt_oil_painting")
+const image2 = generateImage("Two cherries on a stem", nil, "animation")
 quicklook(image2)
+
+// Every style and save option in the iOS 27 Create Image action
+generateImage("Two cherries on a stem", nil, "any")
+generateImage("Two cherries on a stem", nil, "animation")
+generateImage("Two cherries on a stem", nil, "genmoji")
+generateImage("Two cherries on a stem", nil, "illustration")
+generateImage("Two cherries on a stem", nil, "sketch")
+generateImage("Two cherries on a stem", nil, "chatgpt")
+generateImage("Two cherries on a stem", nil, "any", "askWhenRun")
+generateImage("Two cherries on a stem", nil, "any", "never")
+
+/* Visual Intelligence */
+
+openVisualIntelligence()
+
+/* Use Model: every result type and the follow-up and search switches */
+
+askModel("Name a fruit", true, true, "Text")
+askModel("Pick a number", true, true, "Number")
+askModel("Pick a date", true, true, "Date")
+askModel("Yes or no?", true, true, "Boolean")
+askModel("Name three fruits", true, true, "List")
+askModel("Describe a fruit", true, true, "Dictionary")
+askProModel("Name a fruit", true, false, "Automatic")
+askDeviceModel("Name a fruit", true, "Automatic")
+askChatGPT("Name a fruit", false, "Text")
 
 /* Writing Tools */
 

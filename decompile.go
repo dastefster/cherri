@@ -307,6 +307,11 @@ func mapSplitActions() {
 		if action.identifier == "" {
 			ident = identifier
 		}
+		// Actions written with a full identifier (Writing Tools' Summarize Text and Summarize Key Points) share it, but not a short name,
+		// so keyed by the short name each one sat alone, the group was dropped, and the importer took whichever the map reached first.
+		if action.overrideIdentifier != "" {
+			ident = action.overrideIdentifier
+		}
 
 		ident = strings.ToLower(ident)
 
@@ -1622,7 +1627,11 @@ func matchAction(action *ShortcutAction) (name string, definition actionDefiniti
 		name = call
 
 		// mapSplitActions stores its keys lowercased, so an identifier with capitals (Apple's App Intents, like SetSilentModeAction) never found its look-alikes and got a random one.
-		if splitActions, found := identifierMap[strings.ToLower(identifier)]; found {
+		var lookup = identifier
+		if def.overrideIdentifier != "" {
+			lookup = def.overrideIdentifier
+		}
+		if splitActions, found := identifierMap[strings.ToLower(lookup)]; found {
 			matchSplitAction(&splitActions, action.WFWorkflowActionParameters, &name, &definition)
 			if name != "run" && name != "runSelf" {
 				return
@@ -1647,6 +1656,8 @@ func matchAction(action *ShortcutAction) (name string, definition actionDefiniti
 type actionMatch struct {
 	params uint
 	values uint
+	// How many of the action's fixed values the shortcut doesn't have. Of two actions that match equally, the one that would write fewer keys the shortcut never had is the closer one.
+	extra  uint
 	action actionValue
 }
 
@@ -1688,7 +1699,16 @@ func matchSplitAction(splitActions *[]actionValue, parameters map[string]any, id
 		fmt.Print("\n")
 	}
 
+	// Look-alikes that score the same come out of the sort in whatever order the action map happened to be built in, which Go
+	// randomizes. Summarize Text and Summarize Key Points differ only by one fixed value, so a plain Summarize came back as
+	// either one. Break ties the same way every time: not Mac-only, then the fewest fixed values the shortcut lacks, then name.
+	var best = bestMatch(matches)
+
 	if !competingMatches(matches) {
+		if !hasDefaultAction {
+			*identifier = best.action.identifier
+			*definition = *best.action.definition
+		}
 		// One look-alike whose fixed value agrees with the shortcut while every other one has nothing in common with it is decisive,
 		// even with a single key (Flashlight's On and Off differ by just "state").
 		if len(matches) == 1 && matches[0].values == 1 {
@@ -1702,7 +1722,7 @@ func matchSplitAction(splitActions *[]actionValue, parameters map[string]any, id
 		return
 	}
 
-	var matchedAction = matches[0]
+	var matchedAction = best
 	*identifier = matchedAction.action.identifier
 	*definition = *matchedAction.action.definition
 }
@@ -1723,9 +1743,44 @@ func preferNonMacAction(splitActions *[]actionValue, identifier *string, definit
 	}
 }
 
+// bestMatch picks from the matches that tie with the first (the list is already sorted) by the rules in matchSplitAction.
+func bestMatch(matches []actionMatch) (best actionMatch) {
+	best = matches[0]
+	for _, candidate := range matches[1:] {
+		if candidate.params != matches[0].params || candidate.values != matches[0].values {
+			continue
+		}
+		switch {
+		case best.action.definition.macOnly != candidate.action.definition.macOnly:
+			if best.action.definition.macOnly {
+				best = candidate
+			}
+		case candidate.extra != best.extra:
+			if candidate.extra < best.extra {
+				best = candidate
+			}
+		case candidate.action.identifier < best.action.identifier:
+			best = candidate
+		}
+	}
+	return
+}
+
 func getSplitActionMatches(splitActions *[]actionValue, parameters map[string]any) (matches []actionMatch) {
-	for _, splitAction := range *splitActions {
-		var matchedParams, matchedValues = scoreActionMatch(splitAction, splitAction.definition.parameters, parameters)
+	// An action the compiler's target version has retired can't be compiled again, so the current look-alikes get the first say.
+	// Ask LLM (retired when iOS 27 renamed the cloud models) scores higher than every Use Model action because it takes the model as an
+	// argument, so without this an imported shortcut came back as code that fails the version check.
+	matches = scoreSplitActions(currentActions(*splitActions), parameters)
+	if len(matches) == 0 {
+		// A shortcut made before the retirement may only resemble the retired actions, and those are still the closest answer.
+		matches = scoreSplitActions(*splitActions, parameters)
+	}
+	return
+}
+
+func scoreSplitActions(splitActions []actionValue, parameters map[string]any) (matches []actionMatch) {
+	for _, splitAction := range splitActions {
+		var matchedParams, matchedValues, extra = scoreActionMatch(splitAction, splitAction.definition.parameters, parameters)
 		if matchedParams == 0 {
 			continue
 		}
@@ -1733,8 +1788,20 @@ func getSplitActionMatches(splitActions *[]actionValue, parameters map[string]an
 		matches = append(matches, actionMatch{
 			params: matchedParams,
 			values: matchedValues,
+			extra:  extra,
 			action: splitAction,
 		})
+	}
+	return
+}
+
+// currentActions leaves out the actions whose version limit is below the version being compiled for.
+func currentActions(splitActions []actionValue) (current []actionValue) {
+	for _, splitAction := range splitActions {
+		if splitAction.definition.maxVersion != 0 && splitAction.definition.maxVersion < iosVersion {
+			continue
+		}
+		current = append(current, splitAction)
 	}
 	return
 }
@@ -1759,7 +1826,7 @@ func competingMatches(matches []actionMatch) bool {
 	return false
 }
 
-func scoreActionMatch(splitAction actionValue, splitActionParams []parameterDefinition, parameters map[string]any) (matchedParams uint, matchedValues uint) {
+func scoreActionMatch(splitAction actionValue, splitActionParams []parameterDefinition, parameters map[string]any) (matchedParams uint, matchedValues uint, extra uint) {
 	var paramMatches, valueMatches = scoreActionParams(&splitActionParams, parameters)
 	matchedParams += paramMatches
 	matchedValues += valueMatches
@@ -1771,14 +1838,39 @@ func scoreActionMatch(splitAction actionValue, splitActionParams []parameterDefi
 			// (which Shortcuts leaves a stray state value on) lose to Turn On, which has one more key in common.
 			if found, isPlain := parameters[key], reflect.TypeOf(value).Comparable(); isPlain && found != nil && found != value {
 				if reflect.TypeOf(found).Kind() != reflect.Map {
-					return 0, 0
+					return 0, 0, 0
 				}
+			}
+			if _, has := parameters[key]; !has {
+				extra++
 			}
 			splitActionAddParams = append(splitActionAddParams, parameterDefinition{
 				key:          key,
 				defaultValue: value,
 			})
 		}
+	}
+
+	// Fixed values written in an action's definition count too. Use Model's four actions differ only in the WFLLMModel they write,
+	// so without this nothing told them apart. Only text and booleans can rule an action out, since a number from a shortcut file
+	// can come back as a different numeric type than the definition's.
+	for key, value := range splitAction.definition.appendParams {
+		if value == nil {
+			continue
+		}
+		if found, hasKey := parameters[key]; hasKey && found != nil && reflect.TypeOf(found) == reflect.TypeOf(value) {
+			var kind = reflect.TypeOf(value).Kind()
+			if (kind == reflect.String || kind == reflect.Bool) && found != value {
+				return 0, 0, 0
+			}
+		}
+		if _, has := parameters[key]; !has {
+			extra++
+		}
+		splitActionAddParams = append(splitActionAddParams, parameterDefinition{
+			key:          key,
+			defaultValue: value,
+		})
 	}
 
 	var addParamMatches, addValueMatches = scoreActionAddParams(&splitActionAddParams, parameters)
@@ -1824,7 +1916,8 @@ func scoreActionAddParams(splitActionAddParams *[]parameterDefinition, parameter
 				if maps.Equal(param.defaultValue.(map[string]interface{}), value.(map[string]interface{})) {
 					matchedValues++
 				}
-			} else if param.defaultValue == value {
+			} else if reflect.TypeOf(param.defaultValue).Comparable() && reflect.TypeOf(value).Comparable() && param.defaultValue == value {
+				// Comparing an array from a shortcut with == panics, so only values that can be compared are.
 				matchedValues++
 			}
 		}
