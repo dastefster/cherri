@@ -25,7 +25,7 @@ struct ActionHelpView: View {
                         .font(.system(.body, design: .monospaced))
                         .textSelection(.enabled)
 
-                    if let description = action.description, !description.isEmpty {
+                    if let description = action.shownDescription, !description.isEmpty {
                         Text(description)
                     }
                     if let warning = action.warning, !warning.isEmpty {

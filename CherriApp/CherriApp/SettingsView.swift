@@ -1,7 +1,7 @@
 // ===================================
 // Settings
-// v0.0.21 BUILD 2026-12-02 15:45
-// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (versions, credits, licenses, one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
+// v0.0.24 BUILD 2026-12-15 23:25
+// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (versions, What's New, credits, licenses, one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -68,9 +68,12 @@ struct SettingsView: View {
     @AppStorage(ExportSettings.tipKey) private var showShareTip = true
     @AppStorage(RecentShortcutsStore.enabledKey) private var keepRecent = true
     @AppStorage("hasSeenWelcome") private var hasSeenWelcome = true
+    @AppStorage(WhatsNew.lastSeenKey) private var lastSeenWhatsNew = ""
     @AppStorage(PremiumStore.unlockedKey) private var isPremium = false
     @AppStorage(LocalSigner.modeKey) private var signingMode = LocalSigner.serverMode
     @State private var confirmingReset = false
+    // Debug only in practice: Reset What's New opens the sheet from here, because a sheet presented from the main screen would sit behind Settings.
+    @State private var previewingWhatsNew = false
     #if DEBUG
     @State private var spikeCopiedCount: Int?
     #endif
@@ -193,6 +196,11 @@ struct SettingsView: View {
                 } label: {
                     SettingsLabel(title: "Cherri Shortcuts", symbol: "info.circle.fill", color: .gray)
                 }
+                NavigationLink {
+                    WhatsNewView(releases: WhatsNew.history)
+                } label: {
+                    SettingsLabel(title: "What's New", symbol: "sparkles", color: .orange)
+                }
                 LabeledContent {
                     Text(CherriCompilerVersion())
                 } label: {
@@ -224,6 +232,13 @@ struct SettingsView: View {
                 Button(role: .destructive, action: { hasSeenWelcome = false }) {
                     SettingsLabel(title: "Reset First Run", symbol: "wrench.and.screwdriver.fill", color: .gray)
                 }
+                // Forgets which version's notes were shown and opens the sheet right away, the way it opens after an update.
+                Button(role: .destructive, action: {
+                    lastSeenWhatsNew = ""
+                    previewingWhatsNew = true
+                }) {
+                    SettingsLabel(title: "Reset What's New", symbol: "sparkles", color: .gray)
+                }
                 // Clipboard spike: writes 3 linked actions so we can paste them into Shortcuts and see what survives.
                 Button(action: { spikeCopiedCount = ClipboardSpike.copyTestActions() }) {
                     SettingsLabel(
@@ -238,6 +253,13 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { activeIcon = UIApplication.shared.alternateIconName ?? "AppIcon" }
+        .sheet(isPresented: $previewingWhatsNew) {
+            WhatsNewSheet(releases: WhatsNew.unseen(since: "")) { previewingWhatsNew = false }
+        }
+        // Closing it counts as seen, exactly like the real thing, so the next launch stays quiet.
+        .onChange(of: previewingWhatsNew) { _, showing in
+            if !showing { lastSeenWhatsNew = WhatsNew.currentVersion }
+        }
         .onChange(of: keepRecent) { _, isOn in
             if !isOn { RecentShortcutsStore.deleteEverything() }
         }

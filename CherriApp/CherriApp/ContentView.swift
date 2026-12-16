@@ -1,7 +1,7 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.53 BUILD 2026-12-10 15:04
-// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app.
+// v0.0.54 BUILD 2026-12-15 23:10
+// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app. After an update the What's New screen opens once as a sheet (WhatsNewReleases decides what and when); a hand-off from a Shortcuts action closes it first like any other screen, and a brand new install skips it because the Welcome screen just ran.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -35,6 +35,9 @@ struct ContentView: View {
     @State private var editor = EditorController()
     @AppStorage("hasSeenWelcome") private var hasSeenWelcome = false
     @State private var showingWelcome = false
+    @AppStorage(WhatsNew.lastSeenKey) private var lastSeenWhatsNew = ""
+    @State private var showingWhatsNew = false
+    @State private var whatsNewReleases: [WhatsNewRelease] = []
     @State private var showingGuide = false
     @State private var showingSettings = false
     @State private var showingClearConfirm = false
@@ -88,6 +91,8 @@ struct ContentView: View {
                         }
                     }
                     .onAppear {
+                        // First, so a hand-off that arrives with the launch can close it again through returnToEditor.
+                        checkWhatsNew()
                         importSharedLink()
                         importPendingEdit()
                     }
@@ -95,8 +100,15 @@ struct ContentView: View {
                     .onReceive(NotificationCenter.default.publisher(for: PendingEdit.savedNotification)) { _ in
                         importPendingEdit()
                     }
+                    .sheet(isPresented: $showingWhatsNew) {
+                        WhatsNewSheet(releases: whatsNewReleases) { showingWhatsNew = false }
+                    }
             } else {
-                WelcomeView { hasSeenWelcome = true }
+                // A fresh install has just read everything, so the current version counts as already seen.
+                WelcomeView {
+                    lastSeenWhatsNew = WhatsNew.currentVersion
+                    hasSeenWelcome = true
+                }
             }
         }
         .animation(.easeInOut(duration: 0.25), value: hasSeenWelcome)
@@ -562,13 +574,30 @@ struct ContentView: View {
     }
 
     // ===================================
+    // WHAT'S NEW
+    // ===================================
+
+    // Opens the What's New sheet once per update. The version is recorded right away, so a version with no notes (or a sheet swiped away) never comes back on the next launch.
+    private func checkWhatsNew() {
+        let current = WhatsNew.currentVersion
+        guard !current.isEmpty, lastSeenWhatsNew != current else { return }
+
+        let unseen = WhatsNew.unseen(since: lastSeenWhatsNew)
+        lastSeenWhatsNew = current
+
+        guard !unseen.isEmpty else { return }
+        whatsNewReleases = unseen
+        showingWhatsNew = true
+    }
+
+    // ===================================
     // RETURN TO EDITOR
     // ===================================
 
     // True while anything is open on top of the editor.
     private var isAwayFromEditor: Bool {
         showingSettings || showingGuide || showingActions || showingStyle
-            || showingImport || showingGrabber || showingWelcome || exportFile != nil
+            || showingImport || showingGrabber || showingWelcome || showingWhatsNew || exportFile != nil
     }
 
     // A hand-off from a Shortcuts action can arrive while the person is in Settings, the Guide or a sheet. The replace question belongs to the editor, and an alert whose screen is covered never shows, so everything on top is closed first and the work waits for it to leave.
@@ -586,6 +615,7 @@ struct ContentView: View {
         showingImport = false
         showingGrabber = false
         showingWelcome = false
+        showingWhatsNew = false
         exportFile = nil
 
         // Pushed screens and sheets take about half a second to leave, and an alert presented while they are leaving can be dropped.

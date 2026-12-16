@@ -1,0 +1,232 @@
+// ===================================
+// What's New Release Notes
+// v0.0.3 BUILD 2026-12-15 23:45
+// The release notes shown on the What's New screen, and the rule for when it appears on its own: once, the first time the app opens after an update. To add a release, put one WhatsNewRelease at the top of `releases` (newest first). Nothing else needs to change.
+// dev by @dastefster 🍒🔨
+// ===================================
+
+import SwiftUI
+
+// ===================================
+// MODEL
+// ===================================
+
+// One line on the screen: a colored icon tile, a short title and a sentence or two.
+struct WhatsNewItem: Identifiable {
+    let symbol: String
+    let color: Color
+    let title: String
+    let detail: String
+
+    var id: String { title }
+}
+
+// Everything new in one version. The version must match the app's marketing version (for example 1.1.1) to be shown as an update.
+struct WhatsNewRelease: Identifiable {
+    let version: String
+    let items: [WhatsNewItem]
+
+    var id: String { version }
+}
+
+// ===================================
+// WHEN TO SHOW IT
+// ===================================
+
+enum WhatsNew {
+    // The last version whose notes the person has been shown. A brand new install sets it when the Welcome screen ends, so nobody gets both screens back to back.
+    static let lastSeenKey = "lastSeenWhatsNewVersion"
+
+    static var currentVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
+
+    // The releases to show after an update: everything newer than the last version seen, up to the running one, so someone who skipped a version still sees it. With nothing recorded (the first launch after this screen was added) only the running version is shown, not the whole history.
+    static func unseen(since lastSeen: String) -> [WhatsNewRelease] {
+        let current = currentVersion
+
+        if lastSeen.isEmpty {
+            return releases.filter { $0.version == current }
+        }
+
+        return releases.filter {
+            $0.version.compare(lastSeen, options: .numeric) == .orderedDescending
+                && $0.version.compare(current, options: .numeric) != .orderedDescending
+        }
+    }
+
+    // How many versions the Settings screen lists. Older entries can stay in `releases`; they just stop being shown, so adding a release is the only upkeep.
+    static let historyLimit = 5
+
+    static var history: [WhatsNewRelease] {
+        Array(releases.prefix(historyLimit))
+    }
+
+    // ===================================
+    // RELEASES
+    // ===================================
+
+    // Newest first. Keep titles short and details to a sentence or two, written for someone who has never read the code.
+    static let releases: [WhatsNewRelease] = [
+        WhatsNewRelease(version: "1.1.1", items: [
+            WhatsNewItem(
+                symbol: "sparkles",
+                color: .purple,
+                title: "Use Model",
+                detail: "One action for Apple Intelligence. Pick Cloud, Cloud Pro, On-Device or ChatGPT right in the action picker, with the web search and follow-up switches."
+            ),
+            WhatsNewItem(
+                symbol: "photo.fill",
+                color: .pink,
+                title: "Create Image",
+                detail: "Style, photo and save options now match the Create Image action in Shortcuts: Any Style, Animation, Genmoji, Illustration, Sketch and ChatGPT."
+            ),
+            WhatsNewItem(
+                symbol: "camera.viewfinder",
+                color: .teal,
+                title: "Open Visual Intelligence",
+                detail: "A new action that opens the Visual Intelligence camera."
+            ),
+            WhatsNewItem(
+                symbol: "paintpalette.fill",
+                color: .indigo,
+                title: "Icon picker",
+                detail: "The glyph picker has a new look: dark glass tiles with a moving light, and columns that drift gently up and down. There is also a new free app icon, AutoMessage."
+            ),
+            WhatsNewItem(
+                symbol: "square.and.arrow.down.fill",
+                color: .blue,
+                title: "Better imports",
+                detail: "Summarize, Key Points and the other Apple Intelligence actions now import as the right action, and shortcuts with an empty List no longer fail to import. If a shortcut has actions Cherri Shortcuts does not support yet, a notice now names the apps they come from."
+            ),
+            WhatsNewItem(
+                symbol: "text.cursor",
+                color: .green,
+                title: "Editor touch-ups",
+                detail: "A paste button in the toolbar replaces your code with the clipboard, and your old code goes to Restore first. Copy as Actions now sits right next to Copy in the edit menu."
+            ),
+            WhatsNewItem(
+                symbol: "square.and.pencil",
+                color: .orange,
+                title: "Edit actions",
+                detail: "Edit in Cherri and Edit Shortcut in Cherri open more reliably, and explain what to do when no shortcut was chosen."
+            ),
+        ]),
+        WhatsNewRelease(version: "1.1.0", items: [
+            WhatsNewItem(
+                symbol: "wand.and.stars",
+                color: .indigo,
+                title: "Cherri actions in Shortcuts",
+                detail: "Log Step, Get Cherri Code, Edit in Cherri and Edit Shortcut in Cherri now live in the Shortcuts app. Pick any shortcut and open it as code."
+            ),
+            WhatsNewItem(
+                symbol: "list.bullet.rectangle.fill",
+                color: .teal,
+                title: "Shortcut Log",
+                detail: "See how far a shortcut got. Each line has a level, and the log has search, filters, swipe to Copy or Share, and a pause button. It stays on your device."
+            ),
+            WhatsNewItem(
+                symbol: "square.grid.2x2.fill",
+                color: .orange,
+                title: "Glyph pictures",
+                detail: "The name, color and icon picker shows each glyph's picture instead of just its name."
+            ),
+            WhatsNewItem(
+                symbol: "square.and.arrow.down.fill",
+                color: .blue,
+                title: "Import fixes",
+                detail: "Shortcuts with Choose from Menu, emoji text, or variables in dictionaries import more accurately."
+            ),
+        ]),
+        WhatsNewRelease(version: "1.0.6", items: [
+            WhatsNewItem(
+                symbol: "doc.on.clipboard.fill",
+                color: .blue,
+                title: "Copy Actions",
+                detail: "Import a shortcut from an iCloud link, pick the actions you want, and paste them straight into the Shortcuts app."
+            ),
+            WhatsNewItem(
+                symbol: "doc.on.doc.fill",
+                color: .teal,
+                title: "Copy as Actions",
+                detail: "Select lines of your own code in the editor and paste them into Shortcuts as real actions."
+            ),
+            WhatsNewItem(
+                symbol: "arrow.triangle.branch",
+                color: .purple,
+                title: "Control Flow",
+                detail: "The action picker has a new section: If / Otherwise, Repeat, Repeat with Each and Choose from Menu. Each has a form that writes the block for you, and loop variables show up in the variable menus while you're inside the loop."
+            ),
+            WhatsNewItem(
+                symbol: "clock.arrow.circlepath",
+                color: .orange,
+                title: "Saved code and Recent",
+                detail: "Your code is now stored in a file, and the last 10 downloaded shortcuts are kept in Recent. Restore sits next to the trash can and swaps instead of overwriting."
+            ),
+            WhatsNewItem(
+                symbol: "app.dashed",
+                color: .indigo,
+                title: "Shortcuts app icon",
+                detail: "A new Shortcuts app icon for Premium."
+            ),
+            WhatsNewItem(
+                symbol: "iphone",
+                color: .gray,
+                title: "Works on iOS 26.0",
+                detail: "The minimum iOS version is now 26.0. It was 26.2 by mistake."
+            ),
+        ]),
+        WhatsNewRelease(version: "1.0.5", items: [
+            WhatsNewItem(
+                symbol: "desktopcomputer",
+                color: .teal,
+                title: "Sign on your own Mac",
+                detail: "Export can now be signed by Cherri Helper, a free companion app for your Mac, instead of the server. Pair it once with a QR code and your shortcuts are signed on your own Mac over your local network. Find it under Settings, Signing, My Mac. If you don't set it up, Export works exactly as before."
+            ),
+            WhatsNewItem(
+                symbol: "app.dashed",
+                color: .purple,
+                title: "A new default icon",
+                detail: "The Cherri cherry is now the default app icon. Original, the previous default, is still available in the App Icon settings, along with a new alternate icon called Minimal."
+            ),
+            WhatsNewItem(
+                symbol: "checkmark.shield.fill",
+                color: .green,
+                title: "Import crash fix",
+                detail: "Importing certain shortcuts, typically very large ones, no longer crashes."
+            ),
+        ]),
+        WhatsNewRelease(version: "1.0.4", items: [
+            WhatsNewItem(
+                symbol: "arrow.uturn.backward.circle.fill",
+                color: .blue,
+                title: "Undo and Redo",
+                detail: "New Undo and Redo buttons in the code editor. You can also shake your phone to undo."
+            ),
+            WhatsNewItem(
+                symbol: "star.fill",
+                color: .orange,
+                title: "Favorites",
+                detail: "Swipe right on any action to favorite it, or long press an action and choose Favorite. Reorder your favorites anytime with Edit Favorites."
+            ),
+            WhatsNewItem(
+                symbol: "plus.circle.fill",
+                color: .green,
+                title: "Quick Add",
+                detail: "Swipe left on any action in the Actions view to drop its bare code into your editor, then fill in the parameters yourself."
+            ),
+            WhatsNewItem(
+                symbol: "equal.square.fill",
+                color: .indigo,
+                title: "Variable actions",
+                detail: "Support for Set Variable and Add to Variable, with full parameter support and your existing variables ready to pick."
+            ),
+            WhatsNewItem(
+                symbol: "checkmark.circle.fill",
+                color: .gray,
+                title: "Fixes",
+                detail: "Take Video and Play Later actions were mislabeled."
+            ),
+        ]),
+    ]
+}

@@ -1,6 +1,6 @@
 // ===================================
 // Action Picker
-// v0.0.21 BUILD 2026-11-18 19:42
+// v0.0.23 BUILD 2026-12-15 22:15
 // Searchable list of every Cherri action. Tapping one opens its fill-in form (or inserts it straight away if it has no parameters), swiping left quick-adds starter code, swiping right stars it as a favorite, and the info button opens its help. Favorites sit in their own gold section at the top and can be reordered. A highlighted card at the top opens the shortcut's name, color and icon editor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -81,7 +81,7 @@ struct ActionPickerView: View {
                     dismiss()
                 }
             case .form(let action):
-                ActionFormView(action: action, source: source, codeAbove: codeAbove ?? source) { text in
+                ActionFormView(action: action, related: modelActions, source: source, codeAbove: codeAbove ?? source) { text in
                     onInsert(text)
                     dismiss()
                 }
@@ -104,19 +104,24 @@ struct ActionPickerView: View {
     // The Edit button only shows when there is a favorite on screen to edit.
     private var showsFavoritesEdit: Bool {
         guard let catalog, query.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-        return favorites.names.contains { name in catalog.actions.contains { $0.name == name } }
+        return favorites.names.contains { name in catalog.actions.contains { $0.name == name && !$0.isRetired } }
+    }
+
+    // What Use Model's form switches between.
+    private var modelActions: [CatalogAction] {
+        catalog?.actions.filter { ModelActions.includes($0.name) } ?? []
     }
 
     private func list(for catalog: ActionCatalog) -> some View {
         let search = query.trimmingCharacters(in: .whitespaces).lowercased()
         let sections = catalog.categories.compactMap { category -> (CatalogCategory, [CatalogAction])? in
-            let matches = catalog.actions.filter { $0.category == category.id && !ActionVariants.isAlternate($0.name) && (search.isEmpty || $0.matches(search)) }
+            let matches = catalog.actions.filter { $0.category == category.id && !$0.isRetired && !ActionVariants.isAlternate($0.name) && (search.isEmpty || $0.matches(search)) }
             return matches.isEmpty ? nil : (category, matches)
         }
 
         // Hidden while searching so nothing shows up twice. Names the catalog no longer has stay saved but aren't listed.
         let favoriteActions = search.isEmpty
-            ? favorites.names.compactMap { name in catalog.actions.first { $0.name == name && !ActionVariants.isAlternate($0.name) } }
+            ? favorites.names.compactMap { name in catalog.actions.first { $0.name == name && !$0.isRetired && !ActionVariants.isAlternate($0.name) } }
             : []
 
         return List {
@@ -293,7 +298,7 @@ struct ActionPickerView: View {
             Text(action.listSubtitle)
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Color.helperText)
-            if let description = action.description, !description.isEmpty {
+            if let description = action.shownDescription, !description.isEmpty {
                 Text(description)
                     .font(.caption)
                     .foregroundStyle(Color.helperText)

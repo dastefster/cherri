@@ -1,6 +1,6 @@
 // ===================================
 // Action Form
-// v0.0.23 BUILD 2026-11-29 17:38
+// v0.0.24 BUILD 2026-12-15 22:15
 // Fill-in form for one action: a field per parameter in plain words, a live preview of the Cherri call, and an Insert button that writes the call with nil in any skipped slot. A list slot, or any slot that can be repeated (List, Email Address, URL, ...), takes its items in rows like the Shortcuts app's List action. An action that returns something can be given a name, so later actions can use that result.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -13,6 +13,8 @@ import SwiftUI
 
 struct ActionFormView: View {
     let action: CatalogAction
+    // The other actions Use Model stands for, so the form can switch to whichever model is picked. Empty for every other action.
+    let related: [CatalogAction]
     let source: String
     // Variables only count for lines after they are set, so the menus draw from the code above the insertion point. The whole source is still used to avoid name clashes and to know what exists at all.
     let codeAbove: String
@@ -21,9 +23,18 @@ struct ActionFormView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var values: [String: String] = [:]
     @State private var useAlternate = false
+    @State private var model = ModelActions.primary
     @State private var resultName = ""
 
+    // For Use Model, the action behind the model picked: it has its own fields (only the cloud models have Allow Search) and its own function name. Anything else is just itself.
+    private var chosenAction: CatalogAction {
+        guard action.name == ModelActions.primary else { return action }
+        return related.first { $0.name == model } ?? action
+    }
+
     var body: some View {
+        let shownAction = self.action
+        let action = chosenAction
         let variant = ActionVariants.variant(for: action.name)
         let taken = EditorVariables.names(in: source)
         // A loop inside a loop shouldn't reuse the outer one's counter, so the loops the cursor is inside count as taken for the new block.
@@ -41,6 +52,19 @@ struct ActionFormView: View {
                 if let description = action.description, !description.isEmpty {
                     Section {
                         Text(description)
+                    }
+                }
+
+                if shownAction.name == ModelActions.primary {
+                    Section {
+                        Picker("Model", selection: $model) {
+                            ForEach(ModelActions.choices) { choice in
+                                Text(choice.title).tag(choice.name)
+                            }
+                        }
+                    } footer: {
+                        Text("Written as \(action.name)(). Only the cloud models can search the web.")
+                            .foregroundStyle(Color.helperText)
                     }
                 }
 
@@ -128,7 +152,7 @@ struct ActionFormView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.always)
-            .navigationTitle(action.displayName)
+            .navigationTitle(shownAction.displayName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

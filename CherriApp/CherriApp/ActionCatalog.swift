@@ -1,6 +1,6 @@
  // ===================================
 // Action Catalog
-// v0.0.8 BUILD 2026-11-29 17:20
+// v0.0.10 BUILD 2026-12-15 22:15
 // Loads the list of every Cherri action from the embedded compiler, gives each a readable name, and turns an action into starter code to insert.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -47,6 +47,17 @@ nonisolated struct CatalogAction: Codable, Identifiable, Hashable {
     let maxVersion: Double?
 
     var id: String { name }
+
+    // Ask LLM and its cloud twin stopped compiling when iOS 27 renamed the cloud models, and the compiler now writes for iOS 27 unless told otherwise. Offering them just hands people an error, so the picker leaves them out. The Use Model actions replace them.
+    // Use Model stands for four actions, so its own text names the choice instead of describing only the cloud one.
+    var shownDescription: String? {
+        name == ModelActions.primary ? ModelActions.summary : description
+    }
+
+    var isRetired: Bool {
+        guard let maxVersion, maxVersion > 0 else { return false }
+        return maxVersion < ActionCatalog.targetVersion
+    }
 }
 
 nonisolated struct CatalogCategory: Codable, Hashable, Identifiable {
@@ -55,6 +66,9 @@ nonisolated struct CatalogCategory: Codable, Hashable, Identifiable {
 }
 
 nonisolated struct ActionCatalog: Codable {
+    // The iOS version the compiler writes for when a shortcut doesn't say (iosVersion in the compiler's shortcut.go). Keep the two in step.
+    static let targetVersion = 27.0
+
     let compilerVersion: String
     let categories: [CatalogCategory]
     let actions: [CatalogAction]
@@ -86,6 +100,7 @@ extension CatalogAction {
         name.lowercased().contains(query)
             || displayName.lowercased().contains(query)
             || (ActionVariants.variant(for: name)?.alternate.lowercased().contains(query) ?? false)
+            || (name == ModelActions.primary && ModelActions.searchTerms.contains { $0.contains(query) })
             || VariableActions.aliases(for: name).contains { $0.contains(query) }
             || ControlFlowActions.aliases(for: name).contains { $0.contains(query) }
             || (title ?? "").lowercased().contains(query)
@@ -97,6 +112,7 @@ extension CatalogAction {
         "takeVideo": "Take Video",
         "playLater": "Play Later",
         "show": "Show Content",
+        ModelActions.primary: ModelActions.title,
     ]
 
     // The documented title when Cherri has one, otherwise the call name split into words. Not Apple's official name, just readable.
