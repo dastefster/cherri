@@ -37,6 +37,22 @@ Script.setShortcutOutput(describe(1))')
 
     refreshAllScriptableWidgets()
     createScriptableFileBookmark("create bookmark name", note)
+
+    // Run Scriptable, the one action that replaced both Run actions above
+    runScriptable()
+    runScriptable("ShortcutsArchiveManager")
+    runScriptable("ShortcutsArchiveManager", nil, "text", "hi {note}")
+    runScriptable(nil, 'Script.setShortcutOutput("hi"); Script.complete();')
+    runScriptable("ShortcutsArchiveManager", nil, nil, note)
+    runScriptable("ShortcutsArchiveManager", nil, nil, nil, 5)
+    runScriptable("ShortcutsArchiveManager", nil, nil, nil, nil, true)
+    runScriptable("ShortcutsArchiveManager", nil, nil, nil, nil, nil, "https://example.com")
+    runScriptable("ShortcutsArchiveManager", nil, nil, nil, nil, nil, nil, nil, '{"JSON": "payload"}')
+    runScriptable("ShortcutsArchiveManager", nil, "none", "kept but not sent", 3, false, nil, nil, nil, false, false, true)
+    const scriptResult = runScriptable("ShortcutsArchiveManager")
+    runScriptable("ShortcutsArchiveManager", nil, nil, scriptResult)
+    createScriptableFileBookmark()
+    createScriptableFileBookmark("name")
 }
 
 show("✅ All tests passed")
