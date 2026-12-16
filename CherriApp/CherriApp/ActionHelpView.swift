@@ -1,6 +1,6 @@
 // ===================================
 // Action Help
-// v0.0.7 BUILD 2026-11-18 08:50
+// v0.0.8 BUILD 2026-12-16 18:05
 // Help sheet for one action: how to call it, what each parameter expects, defaults, and allowed values. Tapping an allowed value inserts it, quoted, at the editor cursor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -30,7 +30,7 @@ struct ActionHelpView: View {
                     }
                     if let warning = action.warning, !warning.isEmpty {
                         Label(warning, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(action.isDeprecated ? .red : .orange)
                     }
                     if let returns = action.returns, !returns.isEmpty {
                         LabeledContent("Returns", value: returns)

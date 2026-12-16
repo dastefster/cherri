@@ -1,6 +1,6 @@
 // ===================================
 // Action Picker
-// v0.0.23 BUILD 2026-12-15 22:15
+// v0.0.24 BUILD 2026-12-16 18:05
 // Searchable list of every Cherri action. Tapping one opens its fill-in form (or inserts it straight away if it has no parameters), swiping left quick-adds starter code, swiping right stars it as a favorite, and the info button opens its help. Favorites sit in their own gold section at the top and can be reordered. A highlighted card at the top opens the shortcut's name, color and icon editor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -295,6 +295,11 @@ struct ActionPickerView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(action.displayName)
                 .font(.body)
+            if action.isDeprecated {
+                Text("Deprecated, still works for now")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+            }
             Text(action.listSubtitle)
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Color.helperText)

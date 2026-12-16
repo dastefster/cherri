@@ -1,6 +1,6 @@
  // ===================================
 // Action Catalog
-// v0.0.10 BUILD 2026-12-15 22:15
+// v0.0.11 BUILD 2026-12-16 18:05
 // Loads the list of every Cherri action from the embedded compiler, gives each a readable name, and turns an action into starter code to insert.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -57,6 +57,11 @@ nonisolated struct CatalogAction: Codable, Identifiable, Hashable {
     var isRetired: Bool {
         guard let maxVersion, maxVersion > 0 else { return false }
         return maxVersion < ActionCatalog.targetVersion
+    }
+
+    // An action its app is retiring but that still works, like Scriptable's two older Run actions. The compiler starts its warning with "Deprecated", and the list shows it in red so nobody picks it by mistake.
+    var isDeprecated: Bool {
+        warning?.hasPrefix("Deprecated") == true
     }
 }
 
