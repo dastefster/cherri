@@ -1,6 +1,6 @@
 // ===================================
 // Settings
-// v0.0.24 BUILD 2026-12-15 23:25
+// v0.0.25 BUILD 2026-12-16 15:50
 // Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (versions, What's New, credits, licenses, one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -20,6 +20,7 @@ enum StarterCode {
 enum ExportSettings {
     static let confirmKey = "confirmBeforeExport"
     static let tipKey = "showShareTip"
+    static let tipSeenKey = "hasSeenShareTip"
 }
 
 // ===================================
@@ -64,8 +65,8 @@ struct SettingsLabel: View {
 struct SettingsView: View {
     let onShowWelcome: () -> Void
 
-    @AppStorage(ExportSettings.confirmKey) private var confirmBeforeExport = true
-    @AppStorage(ExportSettings.tipKey) private var showShareTip = true
+    @AppStorage(ExportSettings.confirmKey) private var confirmBeforeExport = false
+    @AppStorage(ExportSettings.tipKey) private var showShareTip = false
     @AppStorage(RecentShortcutsStore.enabledKey) private var keepRecent = true
     @AppStorage("hasSeenWelcome") private var hasSeenWelcome = true
     @AppStorage(WhatsNew.lastSeenKey) private var lastSeenWhatsNew = ""

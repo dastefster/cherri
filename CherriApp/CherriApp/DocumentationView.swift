@@ -1,6 +1,6 @@
 // ===================================
 // Documentation
-// v0.0.16 BUILD 2026-12-03 03:42
+// v0.0.17 BUILD 2026-12-16 15:50
 // In-app reference for everything Cherri Shortcuts does: the editor, the Actions picker, Compile, Export, third-party app actions, the app's own Shortcuts actions and the Shortcut Log, Settings, and what stays on your device. Content lives in the docTopics array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -43,7 +43,7 @@ let docTopics: [GuideSection] = [
     GuideSection(id: "export", title: "Export", symbol: "square.and.arrow.up", blocks: [
         .text("**Export** compiles your code, gets the shortcut signed, and opens the share sheet. iOS only accepts signed shortcuts, and signing is done either by the app's signing server (the default) or, if you set up Cherri Helper, on your own Mac. Export needs an internet connection."),
         .text("In the share sheet, choose the **Shortcuts** icon (swipe the row if you don't see it). Shortcuts opens with an Add Shortcut screen. Tap the blue **Add Shortcut** button at the bottom and the shortcut joins your library."),
-        .text("By default Cherri Shortcuts asks before exporting, because your shortcut is sent out to be signed, to the signing server or to your own Mac if you use Cherri Helper. You can turn that question off in Settings, under **Ask Before Exporting**. Once your shortcut is signed, a short tip reminds you to tap **Shortcuts** in the share sheet; you can turn it off under **Show Export Tip**."),
+        .text("Export goes straight ahead without asking: your shortcut is sent out to be signed, to the signing server or to your own Mac if you use Cherri Helper. If you'd like a confirmation first, turn on **Ask Before Exporting** in Settings. The first time you export, a short tip reminds you to tap **Shortcuts** in the share sheet; turn on **Show Export Tip** if you want it every time."),
         .tip("If Export seems stuck after choosing Save to Files, force-quit Cherri Shortcuts, reopen it, and pick the Shortcuts icon instead."),
     ]),
     GuideSection(id: "mac", title: "Sign on your Mac", symbol: "desktopcomputer", blocks: [
@@ -104,7 +104,7 @@ let docTopics: [GuideSection] = [
     GuideSection(id: "settings", title: "Settings", symbol: "gearshape", blocks: [
         .text("Open Settings with the gear at the top left of the editor."),
         .text("**Appearance** controls how the editor looks. Your iPhone's light or dark appearance decides which of two themes the editor uses. Choose them under **Light Mode** and **Dark Mode**, with a live preview of each. They start as **Dracula** in light mode and **Tomorrow Night Bright** in dark mode. Pick a font with Apple's font picker, which shows monospaced fonts only. To add more, tap **Manage Fonts** in the picker and install one. Font size goes from 10 to 28. **Reset to Defaults** puts everything back."),
-        .text("**Ask Before Exporting** turns the confirmation before Export on or off. **Show Export Tip** turns the reminder about the Shortcuts icon in the share sheet on or off."),
+        .text("**Ask Before Exporting** adds a confirmation before Export (off by default). **Show Export Tip** shows the reminder about the Shortcuts icon in the share sheet on every export (off by default; it always appears once, the first time you export)."),
         .text("**Shortcut Log**, under **Shortcut Actions**, opens the log written by the Log Step action. The Shortcut Log page explains what's in it."),
         .text("**Reset Editor to Starter Code** replaces everything in the editor with the starter code. It asks first, and it can't be undone."),
         .text("**Help** has the Guide, this documentation, and a way to see the welcome screen again."),
