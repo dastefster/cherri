@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -1257,6 +1258,16 @@ func collectConditionals(identifier string) {
 
 	var group = groupStatement(Conditional, &identifier)
 
+	tokens = append(tokens, token{
+		typeof:    Conditional,
+		ident:     group.uuid,
+		valueType: If,
+		value:     collectConditionList(),
+	})
+}
+
+// collectConditionList collects the comparisons of an if or else if statement up to and past its opening brace.
+func collectConditionList() WFConditions {
 	var conditions WFConditions
 	conditions.WFActionParameterFilterPrefix = -1
 	for char != 1 && char != '{' {
@@ -1268,12 +1279,7 @@ func collectConditionals(identifier string) {
 
 	advance()
 
-	tokens = append(tokens, token{
-		typeof:    Conditional,
-		ident:     group.uuid,
-		valueType: If,
-		value:     conditions,
-	})
+	return conditions
 }
 
 func collectFilterPrefix(wfConditions *WFConditions) {
@@ -1479,6 +1485,20 @@ func collectEndStatement() {
 		advance()
 		if _, ok := controlFlowGroups[groupingIdx]; !ok {
 			parserError("Else has no starting if statement.")
+		}
+		if tokenAhead(If) {
+			// Otherwise If is a part of its If statement and not an action of its own, added in iOS 27.
+			if iosVersion < 27 {
+				parserError(fmt.Sprintf("'else if' is not available in set minimum version '%.1f'", math.Ceil(iosVersion)))
+			}
+			advance()
+			tokens = append(tokens, token{
+				typeof:    Conditional,
+				ident:     controlFlowGroups[groupingIdx].uuid,
+				valueType: ElseIf,
+				value:     collectConditionList(),
+			})
+			return
 		}
 		tokens = append(tokens, token{
 			typeof:    Conditional,

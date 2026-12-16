@@ -849,35 +849,46 @@ func decompConditional(action *ShortcutAction) {
 	switch controlFlowMode {
 	case startStatement:
 		beginStatement(If, action)
-
-		if action.WFWorkflowActionParameters["WFConditions"] != nil {
-			var conditions = action.WFWorkflowActionParameters["WFConditions"].(map[string]interface{})
-			var conditionValue = conditions["Value"].(map[string]interface{})
-			var intFilterPrefix, convErr = strconv.Atoi(fmt.Sprintf("%d", conditionValue["WFActionParameterFilterPrefix"]))
-			handle(convErr)
-			var paramFilterPrefix = convertFilterPrefix(intFilterPrefix)
-			var filterTemplates = conditionValue["WFActionParameterFilterTemplates"].([]interface{})
-			var conditionsLen = len(filterTemplates)
-			for i, condition := range filterTemplates {
-				decompCondition(condition.(map[string]interface{}), action)
-
-				if i != conditionsLen-1 {
-					code.WriteString(fmt.Sprintf(" %s ", paramFilterPrefix))
-				}
-			}
-		} else {
-			decompCondition(action.WFWorkflowActionParameters, action)
-		}
+		decompConditions(action)
 
 		code.WriteString(" {\n")
 		tabLevel++
 	case statementPart:
 		tabLevel--
-		newCodeLine("} else {\n")
+		// Otherwise If is the same middle part as Otherwise, except that it carries a comparison of its own.
+		if action.WFWorkflowActionParameters["WFConditions"] != nil || action.WFWorkflowActionParameters["WFCondition"] != nil {
+			newCodeLine("} else if ")
+			decompConditions(action)
+			code.WriteString(" {\n")
+		} else {
+			newCodeLine("} else {\n")
+		}
 		tabLevel++
 	case endStatement:
 		tabLevel--
 		newCodeLine("}\n")
+	}
+}
+
+// decompConditions writes the comparisons of an if or else if statement.
+func decompConditions(action *ShortcutAction) {
+	if action.WFWorkflowActionParameters["WFConditions"] != nil {
+		var conditions = action.WFWorkflowActionParameters["WFConditions"].(map[string]interface{})
+		var conditionValue = conditions["Value"].(map[string]interface{})
+		var intFilterPrefix, convErr = strconv.Atoi(fmt.Sprintf("%d", conditionValue["WFActionParameterFilterPrefix"]))
+		handle(convErr)
+		var paramFilterPrefix = convertFilterPrefix(intFilterPrefix)
+		var filterTemplates = conditionValue["WFActionParameterFilterTemplates"].([]interface{})
+		var conditionsLen = len(filterTemplates)
+		for i, condition := range filterTemplates {
+			decompCondition(condition.(map[string]interface{}), action)
+
+			if i != conditionsLen-1 {
+				code.WriteString(fmt.Sprintf(" %s ", paramFilterPrefix))
+			}
+		}
+	} else {
+		decompCondition(action.WFWorkflowActionParameters, action)
 	}
 }
 
