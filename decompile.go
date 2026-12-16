@@ -1462,6 +1462,10 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 			argValue = decompValue(value)
 		} else if !param.optional {
 			argValue = makeDefaultValue(param)
+			// The accessibility toggles leave "state" out when they turn something on, so a "turn" with no state is on, not off.
+			if operation, hasOperation := action.WFWorkflowActionParameters["operation"]; hasOperation && operation == "turn" && param.validType == Bool && param.key == "state" {
+				argValue = "true"
+			}
 		}
 
 		switch param.validType {
@@ -1470,6 +1474,15 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 				break
 			}
 			argValue = strings.Trim(argValue, "\"")
+		case Bool:
+			// The Shortcuts app writes some toggles as the integers 0 and 1 (Set VoiceOver's off state is "state": 0), but a bool
+			// parameter only compiles from true or false, so the import came back as setVoiceOver(0) and failed to compile.
+			switch argValue {
+			case "0":
+				argValue = "false"
+			case "1":
+				argValue = "true"
+			}
 		}
 
 		arguments[i] = argValue

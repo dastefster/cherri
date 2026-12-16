@@ -113,6 +113,9 @@ action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleS
 // [Doc]: [Vision] Voice Control
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleVoiceControlIntent' VoiceControl
 
+// [Doc]: [Vision] VoiceOver
+action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleVoiceOverIntent' VoiceOver
+
 // [Doc]: [Vision] White Point
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleWhitePointIntent' WhitePoint
 
