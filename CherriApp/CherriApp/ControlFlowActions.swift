@@ -1,6 +1,6 @@
 // ===================================
 // Control Flow Actions
-// v0.0.3 BUILD 2026-11-29 17:38
+// v0.0.4 BUILD 2026-12-16 16:40
 // If, Repeat, Repeat with Each and Choose from Menu for the action picker. In Cherri these are blocks (if @x == 5 { }, repeat i for 3 { }, for item in @items { } and menu "Pick one" { item "One": }), not actions you call, so the compiler's catalog does not list them. These hand-made entries sit in their own Control Flow section, open a form like any other action, and write the whole block with the cursor left inside the braces.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -50,7 +50,7 @@ nonisolated enum ControlFlowActions {
             name: ifName,
             identifier: "is.workflow.actions.conditional",
             title: "If",
-            description: "Runs the actions inside it only when a condition is true, and can run others when it is not. Written as if @x == 5 { } else { }.",
+            description: "Runs the actions inside it only when a condition is true, can check another condition when it is not (Otherwise If, iOS 27), and can run others when none are. Written as if @x == 5 { } else if @x == 6 { } else { }.",
             warning: nil,
             category: categoryID,
             subcategory: nil,
@@ -115,7 +115,7 @@ nonisolated enum ControlFlowActions {
     static func syntax(for name: String) -> String? {
         switch name {
         case ifName:
-            return "if @x == 5 { } else { }"
+            return "if @x == 5 { } else if @x == 6 { } else { }"
         case repeatName:
             return "repeat i for 3 { }"
         case forEachName:
@@ -131,7 +131,7 @@ nonisolated enum ControlFlowActions {
     static func aliases(for name: String) -> [String] {
         switch name {
         case ifName:
-            return ["if", "then", "else", "otherwise", "condition", "conditional", "when"]
+            return ["if", "then", "else", "else if", "elseif", "otherwise", "otherwise if", "condition", "conditional", "when"]
         case repeatName:
             return ["repeat", "loop", "times", "count", "again", "for"]
         case forEachName:

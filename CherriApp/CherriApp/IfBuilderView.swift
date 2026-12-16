@@ -1,7 +1,7 @@
 // ===================================
 // If Builder
-// v0.0.3 BUILD 2026-11-29 17:37
-// The If form's own sections: one block per condition (variable, condition, value), an All or Any switch between the first two conditions once there are two or more, and a switch for an Otherwise branch. Everything is kept in the action form's dictionary, so the live preview and the Insert button work like they do for every other action.
+// v0.0.4 BUILD 2026-12-16 16:40
+// The If form's own sections: one block per condition (variable, condition, value), an All or Any switch between the first two conditions once there are two or more, Otherwise If branches that each have their own conditions, and a switch for an Otherwise branch. Everything is kept in the action form's dictionary, so the live preview and the Insert button work like they do for every other action.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -17,8 +17,94 @@ struct IfBuilderSection: View {
     let variables: [String]
     let codeAbove: String
 
+    private var elseIfCount: Int {
+        max(0, Int(values[IfConditions.elseIfsKey] ?? "") ?? 0)
+    }
+
+    var body: some View {
+        // Branch 0 is the If itself, and the ones after it are its Otherwise Ifs.
+        ForEach(0...elseIfCount, id: \.self) { branch in
+            IfBranchSection(
+                values: $values,
+                variables: variables,
+                codeAbove: codeAbove,
+                branch: branch,
+                onRemove: branch == 0 ? nil : { removeBranch(branch) }
+            )
+        }
+
+        Section {
+            Button {
+                values[IfConditions.elseIfsKey] = String(elseIfCount + 1)
+            } label: {
+                Label("Add Otherwise If", systemImage: "plus.circle.fill")
+            }
+            .buttonStyle(.borderless)
+
+            Toggle("Add an Otherwise branch", isOn: Binding(
+                get: { values["if.else"] == "true" },
+                set: { values["if.else"] = $0 ? "true" : "" }
+            ))
+        } footer: {
+            Text("Otherwise If checks another condition when the ones above were not true, and needs iOS 27. Otherwise runs when none of them were.")
+                .foregroundStyle(Color.helperText)
+        }
+    }
+
+    // Removing a branch closes the gap, so the branches below move up.
+    private func removeBranch(_ branch: Int) {
+        let total = elseIfCount
+        var next = values
+
+        func rows(_ index: Int) -> Int {
+            max(1, Int(values[IfConditions.countKey(index)] ?? "") ?? 1)
+        }
+
+        for index in branch...total {
+            for row in 0..<rows(index) {
+                for part in IfConditions.parts {
+                    next[IfConditions.key(row, part, branch: index)] = nil
+                }
+            }
+            next[IfConditions.countKey(index)] = nil
+            next[IfConditions.joinKey(index)] = nil
+        }
+
+        for index in branch..<total {
+            let source = index + 1
+            for row in 0..<rows(source) {
+                for part in IfConditions.parts {
+                    next[IfConditions.key(row, part, branch: index)] = values[IfConditions.key(row, part, branch: source)]
+                }
+            }
+            next[IfConditions.countKey(index)] = values[IfConditions.countKey(source)]
+            next[IfConditions.joinKey(index)] = values[IfConditions.joinKey(source)]
+        }
+
+        next[IfConditions.elseIfsKey] = total > 1 ? String(total - 1) : nil
+        values = next
+    }
+}
+
+// ===================================
+// BRANCH
+// ===================================
+
+// One branch of the If: the If itself, or one of its Otherwise Ifs. Each has its own conditions and its own All or Any.
+private struct IfBranchSection: View {
+    @Binding var values: [String: String]
+    let variables: [String]
+    let codeAbove: String
+    let branch: Int
+    // Set on every branch except the If, which can't be removed.
+    let onRemove: (() -> Void)?
+
     private var count: Int {
-        max(1, Int(values["if.count"] ?? "") ?? 1)
+        max(1, Int(values[IfConditions.countKey(branch)] ?? "") ?? 1)
+    }
+
+    private var title: String {
+        branch == 0 ? "Condition" : "Otherwise If"
     }
 
     var body: some View {
@@ -26,13 +112,13 @@ struct IfBuilderSection: View {
             Section {
                 conditionRow(row)
             } header: {
-                Text(count > 1 ? "Condition \(row + 1)" : "Condition")
+                Text(count > 1 ? "\(title), Condition \(row + 1)" : title)
             }
 
             // One setting for the whole If, so it sits once, in the gap where the conditions first meet.
             if row == 0 && count > 1 {
                 Section {
-                    Picker("Match", selection: binding("if.join", fallback: "&&")) {
+                    Picker("Match", selection: binding(IfConditions.joinKey(branch), fallback: "&&")) {
                         Text("All of them").tag("&&")
                         Text("Any of them").tag("||")
                     }
@@ -46,19 +132,20 @@ struct IfBuilderSection: View {
 
         Section {
             Button {
-                values["if.count"] = String(count + 1)
+                values[IfConditions.countKey(branch)] = String(count + 1)
             } label: {
                 Label("Add Condition", systemImage: "plus.circle.fill")
             }
             .buttonStyle(.borderless)
 
-            Toggle("Add an Otherwise branch", isOn: Binding(
-                get: { values["if.else"] == "true" },
-                set: { values["if.else"] = $0 ? "true" : "" }
-            ))
-        } footer: {
-            Text("Otherwise runs when the condition is not true.")
-                .foregroundStyle(Color.helperText)
+            if let onRemove {
+                Button(role: .destructive) {
+                    onRemove()
+                } label: {
+                    Label("Remove Otherwise If", systemImage: "minus.circle.fill")
+                }
+                .buttonStyle(.borderless)
+            }
         }
     }
 
@@ -68,7 +155,7 @@ struct IfBuilderSection: View {
 
     @ViewBuilder
     private func conditionRow(_ row: Int) -> some View {
-        let left = values[IfConditions.key(row, "left")] ?? ""
+        let left = values[IfConditions.key(row, "left", branch: branch)] ?? ""
         let options = IfConditions.available(for: kind(of: left))
         let chosen = currentOperator(row, options)
 
@@ -77,7 +164,7 @@ struct IfBuilderSection: View {
                 .font(.subheadline.weight(.semibold))
 
             HStack(spacing: 8) {
-                TextField("Variable", text: binding(IfConditions.key(row, "left")), prompt: Text("Variable, like @count"))
+                TextField("Variable", text: binding(IfConditions.key(row, "left", branch: branch)), prompt: Text("Variable, like @count"))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.system(.body, design: .monospaced))
@@ -93,7 +180,7 @@ struct IfBuilderSection: View {
 
             Picker("Condition", selection: Binding(
                 get: { chosen.id },
-                set: { values[IfConditions.key(row, "op")] = $0 }
+                set: { values[IfConditions.key(row, "op", branch: branch)] = $0 }
             )) {
                 ForEach(options) { option in
                     Text(option.title).tag(option.id)
@@ -124,7 +211,7 @@ struct IfBuilderSection: View {
     // Text, Number or Variable, like the value of Set Variable. Conditions that only compare numbers skip the Text choice.
     @ViewBuilder
     private func valueField(_ row: Int, numbersOnly: Bool) -> some View {
-        let kindKey = IfConditions.key(row, "kind")
+        let kindKey = IfConditions.key(row, "kind", branch: branch)
         let kind = values[kindKey] ?? (numbersOnly ? "number" : "")
 
         VStack(alignment: .leading, spacing: 6) {
@@ -143,9 +230,9 @@ struct IfBuilderSection: View {
 
             // A number gets the digit pad, like the value of Set Variable. Text and variable names keep the normal keyboard.
             if kind == "number" {
-                NumberField(title: "Value", prompt: prompt(for: kind), text: binding(IfConditions.key(row, "v")))
+                NumberField(title: "Value", prompt: prompt(for: kind), text: binding(IfConditions.key(row, "v", branch: branch)))
             } else {
-                TextField("Value", text: binding(IfConditions.key(row, "v")), prompt: Text(prompt(for: kind)))
+                TextField("Value", text: binding(IfConditions.key(row, "v", branch: branch)), prompt: Text(prompt(for: kind)))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.system(.body, design: kind.isEmpty ? .default : .monospaced))
@@ -160,10 +247,10 @@ struct IfBuilderSection: View {
                 .font(.subheadline.weight(.semibold))
 
             HStack(spacing: 8) {
-                NumberField(title: "From", prompt: "From, like 1", text: binding(IfConditions.key(row, "v")))
+                NumberField(title: "From", prompt: "From, like 1", text: binding(IfConditions.key(row, "v", branch: branch)))
                 Text("and")
                     .foregroundStyle(Color.helperText)
-                NumberField(title: "To", prompt: "To, like 10", text: binding(IfConditions.key(row, "v2")))
+                NumberField(title: "To", prompt: "To, like 10", text: binding(IfConditions.key(row, "v2", branch: branch)))
             }
         }
         .padding(.vertical, 2)
@@ -171,7 +258,7 @@ struct IfBuilderSection: View {
 
     // Picking a name avoids typos and the easy-to-forget @ that mutable variables need.
     private func variableMenu(_ row: Int) -> some View {
-        let key = IfConditions.key(row, "left")
+        let key = IfConditions.key(row, "left", branch: branch)
 
         return Menu {
             if !variables.isEmpty {
@@ -216,7 +303,7 @@ struct IfBuilderSection: View {
 
     // A condition picked for another variable may not apply to this one, so it falls back to the first that does.
     private func currentOperator(_ row: Int, _ options: [IfOperator]) -> IfOperator {
-        let saved = values[IfConditions.key(row, "op")]
+        let saved = values[IfConditions.key(row, "op", branch: branch)]
         return options.first { $0.id == saved } ?? options.first ?? IfConditions.operators[0]
     }
 
@@ -237,15 +324,15 @@ struct IfBuilderSection: View {
 
         for index in row..<last {
             for part in IfConditions.parts {
-                values[IfConditions.key(index, part)] = values[IfConditions.key(index + 1, part)]
+                values[IfConditions.key(index, part, branch: branch)] = values[IfConditions.key(index + 1, part, branch: branch)]
             }
         }
 
         for part in IfConditions.parts {
-            values[IfConditions.key(last, part)] = nil
+            values[IfConditions.key(last, part, branch: branch)] = nil
         }
 
-        values["if.count"] = String(max(1, last))
+        values[IfConditions.countKey(branch)] = String(max(1, last))
     }
 
     private func binding(_ key: String, fallback: String = "") -> Binding<String> {

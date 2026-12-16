@@ -1,6 +1,6 @@
 // ===================================
 // If Conditions
-// v0.0.1 BUILD 2026-11-29 17:40
+// v0.0.2 BUILD 2026-12-16 16:40
 // The conditions the If form offers and the Cherri it writes for them. Which conditions apply depends on what the variable holds, the same rules the compiler enforces, so the form can leave out the ones that would not compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -53,10 +53,22 @@ nonisolated enum IfConditions {
         operators.first { $0.id == id } ?? operators[0]
     }
 
-    // The key for a piece of one condition row in the form's dictionary.
-    static func key(_ row: Int, _ part: String) -> String {
-        "if.\(row).\(part)"
+    // The key for a piece of one condition row in the form's dictionary. Branch 0 is the If itself, and the branches after it are its Otherwise Ifs.
+    static func key(_ row: Int, _ part: String, branch: Int = 0) -> String {
+        branch == 0 ? "if.\(row).\(part)" : "if.b\(branch).\(row).\(part)"
     }
+
+    // How many conditions a branch has, and whether they need all or any to be true.
+    static func countKey(_ branch: Int) -> String {
+        branch == 0 ? "if.count" : "if.b\(branch).count"
+    }
+
+    static func joinKey(_ branch: Int) -> String {
+        branch == 0 ? "if.join" : "if.b\(branch).join"
+    }
+
+    // How many Otherwise If branches follow the If.
+    static let elseIfsKey = "if.elseifs"
 
     static let parts = ["left", "op", "kind", "v", "v2"]
 }
@@ -70,26 +82,37 @@ extension CatalogAction {
         name == ControlFlowActions.ifName
     }
 
-    // Writes the whole block. The cursor goes inside the first branch. An Otherwise branch is left empty, since there is nothing to put in it yet.
+    // Writes the whole block. The cursor goes inside the first branch. Otherwise If and Otherwise branches are left empty, since there is nothing to put in them yet.
     func ifStatement(with entered: [String: String], takenNames: [String]) -> (text: String, placeholders: Int) {
         var placeholders = 0
 
-        let count = max(1, Int(entered["if.count"] ?? "") ?? 1)
-        let join = entered["if.join"] == "||" ? " || " : " && "
+        // The comparisons of one branch, joined by its own All or Any.
+        func comparisons(_ branch: Int) -> String {
+            let count = max(1, Int(entered[IfConditions.countKey(branch)] ?? "") ?? 1)
+            let join = entered[IfConditions.joinKey(branch)] == "||" ? " || " : " && "
 
-        let conditions = (0..<count).map { row in
-            condition(row: row, entered: entered, takenNames: takenNames, placeholders: &placeholders)
+            let conditions = (0..<count).map { row in
+                condition(branch: branch, row: row, entered: entered, takenNames: takenNames, placeholders: &placeholders)
+            }
+
+            return conditions.joined(separator: join)
         }
 
-        let head = "if " + conditions.joined(separator: join) + " {"
-        let first = "\n    " + ControlFlowActions.cursorMarker
-        let otherwise = entered["if.else"] == "true" ? " else {\n}" : ""
+        let elseIfs = max(0, Int(entered[IfConditions.elseIfsKey] ?? "") ?? 0)
 
-        return (head + first + "\n}" + otherwise, placeholders)
+        var text = "if " + comparisons(0) + " {" + "\n    " + ControlFlowActions.cursorMarker + "\n}"
+        for branch in 0..<elseIfs {
+            text += " else if " + comparisons(branch + 1) + " {\n}"
+        }
+        if entered["if.else"] == "true" {
+            text += " else {\n}"
+        }
+
+        return (text, placeholders)
     }
 
-    private func condition(row: Int, entered: [String: String], takenNames: [String], placeholders: inout Int) -> String {
-        func value(_ part: String) -> String { (entered[IfConditions.key(row, part)] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func condition(branch: Int, row: Int, entered: [String: String], takenNames: [String], placeholders: inout Int) -> String {
+        func value(_ part: String) -> String { (entered[IfConditions.key(row, part, branch: branch)] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
         var left = value("left")
         if left.isEmpty {
