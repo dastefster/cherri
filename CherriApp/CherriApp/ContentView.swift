@@ -1,7 +1,7 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.62 BUILD 2026-12-17 06:58
-// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app. After an update the What's New screen opens once as a sheet (WhatsNewReleases decides what and when); a hand-off from a Shortcuts action closes it first like any other screen, and a brand new install skips it because the Welcome screen just ran. The Report this error button opens the in-app report sheet (ReportSheet).
+// v0.0.63 BUILD 2026-12-17 10:35
+// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app and a Tell Support button that opens the report sheet with the action list filled in. After an update the What's New screen opens once as a sheet (WhatsNewReleases decides what and when); a hand-off from a Shortcuts action closes it first like any other screen, and a brand new install skips it because the Welcome screen just ran. The Report this error button opens the in-app report sheet (ReportSheet).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -60,7 +60,7 @@ struct ContentView: View {
     @State private var showingGrabber = false
     @State private var unsupportedImport: ShortcutImporter.Imported?
     @State private var showingUnsupportedNotice = false
-    @Environment(\.openURL) private var openURL
+    @State private var showingUnsupportedReport = false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ExportSettings.confirmKey) private var confirmBeforeExport = false
     // Read through AppStorage (not LocalSigner.usesMac) so the screen updates the moment the signing mode changes in Settings.
@@ -281,6 +281,9 @@ struct ContentView: View {
             .sheet(isPresented: $showingReport) {
                 ReportSheet(context: ReportContext(error: status))
             }
+            .sheet(isPresented: $showingUnsupportedReport) {
+                ReportSheet(context: unsupportedReportContext)
+            }
             .sheet(isPresented: $showingStyle) {
                 ShortcutStyleSheet(style: ShortcutStyleEditor.parse(source), onApply: applyStyle)
             }
@@ -353,10 +356,8 @@ struct ContentView: View {
                 Button("Open Actions") { openActionsApp() }
             }
             Button("Tell Support") {
-                if let imported = unsupportedImport {
-                    let details = "Unsupported actions on import: \(imported.unsupportedActions.joined(separator: ", ")) | Link: \(imported.link)"
-                    openURL(Feedback.url(error: details))
-                }
+                // A sheet presented in the same moment the alert closes can be dropped, which would leave this button doing nothing.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showingUnsupportedReport = true }
             }
             Button("OK", role: .cancel) {}
         } message: {
@@ -728,6 +729,15 @@ struct ContentView: View {
     // ===================================
     // UNSUPPORTED ACTIONS NOTICE
     // ===================================
+
+    // What the report sheet starts with: the identifiers and the shortcut's link. The link is empty for code from Edit in Cherri, and the sheet shows both before anything is sent. The shortcut's name is left out on purpose.
+    private var unsupportedReportContext: ReportContext {
+        let identifiers = unsupportedImport?.unsupportedActions.joined(separator: ", ") ?? ""
+        return ReportContext(
+            error: "Unsupported actions on import: \(identifiers)",
+            link: unsupportedImport?.link ?? ""
+        )
+    }
 
     private var unsupportedNotice: UnsupportedActionNotice {
         UnsupportedActionNotice.make(

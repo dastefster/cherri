@@ -1,7 +1,7 @@
 // ===================================
 // Settings
-// v0.0.28 BUILD 2026-12-17 05:35
-// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page, and one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
+// v0.0.29 BUILD 2026-12-17 10:48
+// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page, and one Send Feedback row that opens a small menu: report or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -219,7 +219,7 @@ struct SettingsView: View {
                     }
                     .tint(Color("CherriPurpleText"))
                 }
-                // One row; the form-or-email choice lives on its own screen so the list stays short.
+                // One row; the report-or-email choice lives on its own screen so the list stays short.
                 NavigationLink {
                     FeedbackView()
                 } label: {

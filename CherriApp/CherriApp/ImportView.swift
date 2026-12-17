@@ -1,6 +1,6 @@
 // ===================================
 // Import View
-// v0.0.10 BUILD 2026-12-17 05:35
+// v0.0.11 BUILD 2026-12-17 10:48
 // The Import sheet, and the one home for the whole import: paste a Shortcuts iCloud link (with Apple's no-prompt Paste button) or arrive here from the Share extension with the link already filled in, download the shortcut (or pick one of the last 10 from Recent, which opens without downloading), then choose what to do with it (import it as code, or copy actions). Errors, with the contact-support button, stay in this sheet. It only closes once a choice is made.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -31,6 +31,7 @@ struct ImportView: View {
     @State private var fetched: ShortcutImporter.Fetched?
     @State private var decompiling = false
     @State private var failure: ShortcutImporter.Failure?
+    @State private var showingReport = false
     @StateObject private var recent = RecentShortcutsStore()
     // Set when the shortcut on screen is a saved copy, so the sheet can say so and offer a fresh download.
     @State private var savedCopyDate: Date?
@@ -69,6 +70,10 @@ struct ImportView: View {
                 guard let initialLink, fetched == nil, link.isEmpty else { return }
                 link = initialLink
                 await fetch(retryMissing: true)
+            }
+            // The report starts with the error and the link that was tried; the sheet shows both before anything is sent.
+            .sheet(isPresented: $showingReport) {
+                ReportSheet(context: ReportContext(error: failure?.details, link: link))
             }
         }
     }
@@ -279,11 +284,11 @@ struct ImportView: View {
                 .foregroundStyle(.red)
 
             if failure.offersSupport {
-                // The form is pre-filled with the error and the link so the shortcut can be reproduced; the person sees it all before sending.
-                Link(destination: Feedback.url(error: failure.details)) {
+                // The report is pre-filled with the error and the link so the shortcut can be reproduced; the person sees it all before sending.
+                Button { showingReport = true } label: {
                     Label("Contact support about this shortcut", systemImage: "text.bubble")
                 }
-                Text("This opens the feedback form with the error and your shortcut's link filled in, so you can review it before sending.")
+                Text("This opens a report with the error and your shortcut's link filled in, so you can review it before sending.")
                     .font(.caption)
                     .foregroundStyle(Color.helperText)
                 Link(destination: Feedback.mailURL) {
