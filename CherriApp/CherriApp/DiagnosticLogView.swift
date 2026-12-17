@@ -1,6 +1,6 @@
 // ===================================
 // Diagnostic Log View
-// v0.0.2 BUILD 2026-12-17 05:35
+// v0.0.3 BUILD 2026-12-17 06:28
 // Read-only viewer for the app's Diagnostic Log, reached from Settings: compact monospaced rows (time, level, category, message) oldest to newest, opened scrolled to the latest line, with an All / Problems / Errors filter, long errors folded until asked for, a Share button, and a Report an Issue button. There is no pause or clear on purpose: it is the app's own log, trimmed automatically.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -15,6 +15,7 @@ struct DiagnosticLogView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var entries: [DiagnosticEntry] = []
     @State private var filter = Filter.all
+    @State private var showingReport = false
 
     private enum Filter: String, CaseIterable, Identifiable {
         case all = "All"
@@ -33,9 +34,9 @@ struct DiagnosticLogView: View {
         }
     }
 
-    // What the feedback form gets as its error for now: the first line of the most recent error.
+    // The most recent error in the log, in full, so the report sheet can show and send all of it.
     private var latestError: String? {
-        entries.last(where: { $0.logLevel == .error })?.message.split(separator: "\n").first.map { String($0) }
+        entries.last(where: { $0.logLevel == .error })?.message
     }
 
     var body: some View {
@@ -101,8 +102,8 @@ struct DiagnosticLogView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            // Opens the feedback form for now, pre-filled with the latest error; it gets rewired to the in-app report sheet.
-            Link(destination: Feedback.url(error: latestError)) {
+            // Opens the in-app report sheet with the latest error from the log.
+            Button { showingReport = true } label: {
                 Label("Report an Issue", systemImage: "flag.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color("CherriPurpleText"))
@@ -113,6 +114,9 @@ struct DiagnosticLogView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .background(.bar)
+        }
+        .sheet(isPresented: $showingReport) {
+            ReportSheet(context: ReportContext(error: latestError))
         }
     }
 

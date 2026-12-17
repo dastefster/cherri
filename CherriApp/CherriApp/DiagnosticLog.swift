@@ -1,6 +1,6 @@
 // ===================================
 // Diagnostic Log
-// v0.0.3 BUILD 2026-12-17 05:42
+// v0.0.4 BUILD 2026-12-17 06:28
 // The app's own rolling developer log: what Compile, Export, signing, Import and the Shortcuts actions did, with timings, sizes and error text, and never a shortcut's contents. Kept on the device in the shared App Group, trimmed to the last 500 lines and 24 hours, and read only by the Diagnostic Log screen and the report sheet. It is separate from the Shortcut Log (IntentLogStore), which belongs to the person's own shortcuts.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -198,7 +198,7 @@ nonisolated enum DiagnosticLog {
     }
 
     // The hardware identifier ("iPhone17,2"), which says far more than the marketing name would.
-    private static var deviceModel: String {
+    static var deviceModel: String {
         var system = utsname()
         uname(&system)
         return withUnsafePointer(to: &system.machine) {

@@ -1,7 +1,7 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.60 BUILD 2026-12-17 05:35
-// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app. After an update the What's New screen opens once as a sheet (WhatsNewReleases decides what and when); a hand-off from a Shortcuts action closes it first like any other screen, and a brand new install skips it because the Welcome screen just ran.
+// v0.0.61 BUILD 2026-12-17 06:28
+// Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app. After an update the What's New screen opens once as a sheet (WhatsNewReleases decides what and when); a hand-off from a Shortcuts action closes it first like any other screen, and a brand new install skips it because the Welcome screen just ran. The Report this error button opens the in-app report sheet (ReportSheet).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -47,6 +47,7 @@ struct ContentView: View {
     @State private var clipboardHasText = false
     @State private var showingImport = false
     @State private var showingStyle = false
+    @State private var showingReport = false
     // An import waits here while the replace-your-code question is on screen.
     @State private var pendingImport: ShortcutImporter.Imported?
     @State private var showingImportReplaceConfirm = false
@@ -274,6 +275,9 @@ struct ContentView: View {
                     ActionGrabberView(fetched: grabSource)
                 }
             }
+            .sheet(isPresented: $showingReport) {
+                ReportSheet(context: ReportContext(error: status))
+            }
             .sheet(isPresented: $showingStyle) {
                 ShortcutStyleSheet(style: ShortcutStyleEditor.parse(source), onApply: applyStyle)
             }
@@ -422,9 +426,9 @@ struct ContentView: View {
         .contentShape(Rectangle())
     }
 
-    // Still opens the feedback form for now; it gets rewired to the in-app report sheet once that exists.
+    // Opens the in-app report sheet with the full error text, so what gets reported is the whole message and not just the headline.
     private var reportButton: some View {
-        Link(destination: Feedback.url(error: headline)) {
+        Button { showingReport = true } label: {
             Label("Report this error", systemImage: "flag.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color("CherriPurpleText"))
