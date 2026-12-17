@@ -1,6 +1,6 @@
 // ===================================
 // Settings
-// v0.0.27 BUILD 2026-12-17 04:44
+// v0.0.28 BUILD 2026-12-17 05:35
 // Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page, and one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -191,6 +191,12 @@ struct SettingsView: View {
                     DocumentationView()
                 } label: {
                     SettingsLabel(title: "Documentation", symbol: "text.book.closed.fill", color: .gray)
+                }
+                // The app's own record of what Compile, Export, signing and Import did. Read-only, and it never leaves the device unless a report is sent.
+                NavigationLink {
+                    DiagnosticLogView()
+                } label: {
+                    SettingsLabel(title: "Diagnostic Log", symbol: "waveform.path.ecg", color: .pink)
                 }
             }
 

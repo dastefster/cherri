@@ -1,7 +1,7 @@
 
 // ===================================
 // Get Cherri Code Intent
-// v0.0.2 BUILD 2026-12-02 17:15
+// v0.0.3 BUILD 2026-12-17 05:35
 // Cherri Shortcuts' first real Shortcuts action: hands it a shortcut and it returns the shortcut as Cherri code, read and decompiled entirely on the device.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -59,15 +59,18 @@ struct GetCherriCodeIntent: AppIntent {
         do {
             plist = try ShortcutFileReader.readPlistData(from: shortcut.data)
         } catch {
+            DiagnosticLog.log("intent", "Get Cherri Code: the input isn't a readable shortcut file (\(error))", level: .error)
             Self.debugLog("could not read \"\(name)\": \(error)")
             throw GetCherriCodeError.notAShortcut
         }
 
         do {
             let imported = try await ShortcutImporter.decompile(ShortcutImporter.Fetched(name: name, plist: plist, link: ""))
+            DiagnosticLog.log("intent", "Get Cherri Code: \(imported.code.count) characters, \(imported.unsupportedActions.count) unsupported actions", level: .success)
             Self.debugLog("\"\(name)\": \(imported.code.count) characters of code, \(imported.unsupportedActions.count) unsupported actions")
             return .result(value: imported.code)
         } catch {
+            DiagnosticLog.log("intent", "Get Cherri Code: decompile failed: \(error.localizedDescription)", level: .error)
             Self.debugLog("could not decompile \"\(name)\": \(error.localizedDescription)")
             throw GetCherriCodeError.cannotDecompile
         }

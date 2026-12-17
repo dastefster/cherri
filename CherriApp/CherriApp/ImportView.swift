@@ -1,6 +1,6 @@
 // ===================================
 // Import View
-// v0.0.9 BUILD 2026-12-16 18:15
+// v0.0.10 BUILD 2026-12-17 05:35
 // The Import sheet, and the one home for the whole import: paste a Shortcuts iCloud link (with Apple's no-prompt Paste button) or arrive here from the Share extension with the link already filled in, download the shortcut (or pick one of the last 10 from Recent, which opens without downloading), then choose what to do with it (import it as code, or copy actions). Errors, with the contact-support button, stay in this sheet. It only closes once a choice is made.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -318,15 +318,19 @@ struct ImportView: View {
         failure = nil
         waitNote = nil
 
+        DiagnosticLog.log("import", "Download started")
         let attempts = retryMissing ? 6 : 1
         for attempt in 1...attempts {
             do {
                 let downloaded = try await ShortcutImporter.fetchShortcut(from: link)
+                DiagnosticLog.log("import", "Downloaded: \(downloaded.plist.count) bytes", level: .success)
                 fetched = downloaded
                 savedCopyDate = nil
                 recent.remember(downloaded)
                 break
             } catch let error as ShortcutImporter.Failure {
+                // The technical details, not the friendly headline. The logger strips any iCloud link out of them.
+                DiagnosticLog.log("import", "Download failed (try \(attempt) of \(attempts)): \(error.details)", level: error.isMissing && attempt < attempts ? .warning : .error)
                 if error.isMissing && attempt < attempts {
                     waitNote = "Waiting for iCloud to publish the shared shortcut… (\(attempt)/\(attempts - 1))"
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -335,6 +339,7 @@ struct ImportView: View {
                 failure = error
                 break
             } catch {
+                DiagnosticLog.log("import", "Download failed: \(error.localizedDescription)", level: .error)
                 failure = ShortcutImporter.Failure(headline: error.localizedDescription, details: error.localizedDescription, offersSupport: true)
                 break
             }
@@ -353,12 +358,15 @@ struct ImportView: View {
         Task {
             do {
                 let imported = try await ShortcutImporter.decompile(fetched)
+                DiagnosticLog.log("import", "Decompiled: \(imported.code.count) characters of code, \(imported.unsupportedActions.count) unsupported action\(imported.unsupportedActions.count == 1 ? "" : "s")", level: .success)
                 decompiling = false
                 onImported(imported)
             } catch let error as ShortcutImporter.Failure {
+                DiagnosticLog.log("import", "Decompile failed: \(error.details)", level: .error)
                 failure = error
                 decompiling = false
             } catch {
+                DiagnosticLog.log("import", "Decompile failed: \(error.localizedDescription)", level: .error)
                 failure = ShortcutImporter.Failure(headline: error.localizedDescription, details: error.localizedDescription, offersSupport: true)
                 decompiling = false
             }

@@ -1,6 +1,6 @@
 // ===================================
 // Make Shortcut From Cherri Code Intent
-// v0.0.2 BUILD 2026-12-17 02:44
+// v0.0.3 BUILD 2026-12-17 05:35
 // A Shortcuts action that compiles Cherri code, signs it the way Export does, and returns the finished .shortcut file, so a shortcut can hand it straight to the Shortcuts import screen without opening the app.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -58,6 +58,7 @@ struct MakeShortcutFromCherriCodeIntent: AppIntent {
         let source = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !source.isEmpty else { throw MakeShortcutError.emptyCode }
         let name = Self.shortcutName(from: source)
+        DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: started (\(source.split(separator: "\n", omittingEmptySubsequences: false).count) lines)")
 
         // Compiled off the main thread, the same way Export does it.
         let plist: Data
@@ -70,6 +71,7 @@ struct MakeShortcutFromCherriCodeIntent: AppIntent {
                 return data
             }.value
         } catch {
+            DiagnosticLog.log("compile", "Failed (Make Shortcut action): \(error.localizedDescription)", level: .error)
             Self.debugLog("compile failed for \"\(name)\": \(error.localizedDescription)")
             throw MakeShortcutError.compile(error.localizedDescription)
         }
@@ -83,6 +85,7 @@ struct MakeShortcutFromCherriCodeIntent: AppIntent {
             throw MakeShortcutError.signing(error.localizedDescription)
         }
 
+        DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: done, \(signed.count) bytes", level: .success)
         Self.debugLog("\"\(name)\": signed \(signed.count) bytes")
         let file = IntentFile(data: signed, filename: "\(name).shortcut", type: UTType(importedAs: "com.apple.shortcut"))
         return .result(value: file)

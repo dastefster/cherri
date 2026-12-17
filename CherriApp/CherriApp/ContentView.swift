@@ -1,6 +1,6 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.59 BUILD 2026-12-17 05:26
+// v0.0.60 BUILD 2026-12-17 05:35
 // Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app. After an update the What's New screen opens once as a sheet (WhatsNewReleases decides what and when); a hand-off from a Shortcuts action closes it first like any other screen, and a brand new install skips it because the Welcome screen just ran.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -507,6 +507,8 @@ struct ContentView: View {
         showDetails = false
         copied = false
         status = "Compiling…"
+        let started = Date()
+        DiagnosticLog.log("compile", "Started (\(code.split(separator: "\n", omittingEmptySubsequences: false).count) lines)")
 
         Task {
             let outcome = await Task.detached(priority: .userInitiated) { () -> (text: String, failed: Bool) in
@@ -516,6 +518,13 @@ struct ContentView: View {
                 }
                 return (error?.localizedDescription ?? "Unknown error", true)
             }.value
+
+            let seconds = Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(2)))
+            if outcome.failed {
+                DiagnosticLog.log("compile", "Failed in \(seconds) s: \(outcome.text)", level: .error)
+            } else {
+                DiagnosticLog.log("compile", "\(outcome.text) (\(seconds) s)", level: .success)
+            }
 
             status = outcome.text
             failed = outcome.failed
@@ -560,6 +569,7 @@ struct ContentView: View {
 
             switch outcome {
             case .failure(let error):
+                DiagnosticLog.log("actions", "Copy as actions failed: \(error.message)", level: .error)
                 status = error.message
                 failed = true
             case .success(let result):
@@ -569,6 +579,7 @@ struct ContentView: View {
                     return
                 }
 
+                DiagnosticLog.log("actions", "Copied \(count) action\(count == 1 ? "" : "s") to the clipboard", level: .success)
                 var message = "Copied \(count) action\(count == 1 ? "" : "s")."
                 if !result.included.isEmpty {
                     // Said out loud, because the paste will contain lines the person didn't select.
@@ -686,9 +697,11 @@ struct ContentView: View {
         copied = false
         let lines = imported.code.split(separator: "\n", omittingEmptySubsequences: false).count
         status = "Imported \"\(imported.name)\" (\(lines) lines). Tap Compile to check it."
+        DiagnosticLog.log("import", "Imported as code: \(lines) lines", level: .success)
 
         guard !imported.unsupportedActions.isEmpty else { return }
         let count = imported.unsupportedActions.count
+        DiagnosticLog.log("import", "\(count) unsupported action\(count == 1 ? "" : "s") kept as rawAction: \(imported.unsupportedActions.joined(separator: ", "))", level: .warning)
         status += " \(count) unsupported action\(count == 1 ? "" : "s") kept as rawAction."
         unsupportedImport = imported
         // The import sheet or the replace alert may still be leaving, and an alert presented over them can be dropped.
@@ -795,8 +808,12 @@ struct ContentView: View {
         showDetails = false
         copied = false
         status = "Compiling…"
+        let started = Date()
+        DiagnosticLog.log("export", "Started (\(code.split(separator: "\n", omittingEmptySubsequences: false).count) lines)")
 
         Task {
+            // Where it got to, so a failure is logged under the right heading. Signing logs its own failures.
+            var stage = "compile"
             do {
                 let plist = try await Task.detached(priority: .userInitiated) { () throws -> Data in
                     var error: NSError?
@@ -806,11 +823,15 @@ struct ContentView: View {
                     return data
                 }.value
 
+                DiagnosticLog.log("compile", "OK for export: \(plist.count) bytes", level: .success)
+                stage = "sign"
                 status = "Signing your shortcut…"
                 let signed = try await ShortcutSigner.sign(plist: plist, name: name, compilerVersion: CherriCompilerVersion(), onRetry: { status = $0 })
 
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).shortcut")
+                stage = "file"
                 try signed.write(to: url, options: .atomic)
+                DiagnosticLog.log("export", "Done in \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s, \(signed.count) bytes, share sheet next", level: .success)
 
                 status = "Signed OK: \(signed.count) bytes. Tap Shortcuts in the share sheet to import."
                 let file = ExportFile(url: url)
@@ -822,6 +843,11 @@ struct ContentView: View {
                     exportFile = file
                 }
             } catch {
+                switch stage {
+                case "compile": DiagnosticLog.log("compile", "Failed during export: \(error.localizedDescription)", level: .error)
+                case "file": DiagnosticLog.log("export", "Couldn't save the signed file: \(error.localizedDescription)", level: .error)
+                default: break
+                }
                 status = error.localizedDescription
                 failed = true
             }

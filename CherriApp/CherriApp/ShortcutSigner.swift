@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Signer Client
-// v0.0.14 BUILD 2026-12-16 18:15
+// v0.0.15 BUILD 2026-12-17 05:35
 // Sends a compiled (unsigned) Shortcut plist to the custom signing server and returns the signed .shortcut bytes. Signs on the user's own Mac instead, over an encrypted local connection, when My Mac is chosen in Settings (see LocalSigner and MacPairing).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -85,6 +85,20 @@ enum ShortcutSigner {
 
     // onRetry lets the caller show what is happening, because a retry after a failed connection can take several seconds and a frozen "Signing…" looks stuck.
     static func sign(plist: Data, name: String, compilerVersion: String, onRetry: (@MainActor (String) -> Void)? = nil) async throws -> Data {
+        // Logged here, around the whole thing, so Export and the Shortcuts action both leave the same trail. The shortcut's name and contents are never logged.
+        DiagnosticLog.log("sign", "Started: route \(LocalSigner.usesMac ? "My Mac" : "developer server"), \(plist.count) bytes")
+        let started = Date()
+        do {
+            let signed = try await performSign(plist: plist, name: name, compilerVersion: compilerVersion, onRetry: onRetry)
+            DiagnosticLog.log("sign", "OK in \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s: \(signed.count) bytes", level: .success)
+            return signed
+        } catch {
+            DiagnosticLog.log("sign", "Failed after \(Date().timeIntervalSince(started).formatted(.number.precision(.fractionLength(1)))) s: \(error.localizedDescription)", level: .error)
+            throw error
+        }
+    }
+
+    private static func performSign(plist: Data, name: String, compilerVersion: String, onRetry: (@MainActor (String) -> Void)?) async throws -> Data {
         guard let xml = String(data: plist, encoding: .utf8) else {
             throw ShortcutSignerError.notText
         }
@@ -129,6 +143,7 @@ enum ShortcutSigner {
             } catch {
                 if isRetryable(error) { droppedConnections += 1 }
                 if attempt < maxAttempts, droppedConnections < 2, isRetryable(error) {
+                    DiagnosticLog.log("sign", "Attempt \(attempt) failed: \(describe(error)), retrying", level: .warning)
                     onRetry?("Having trouble reaching the signing server, trying again…")
                     try await pause(attempt: attempt)
                     attempt += 1
@@ -147,6 +162,7 @@ enum ShortcutSigner {
             if http.statusCode == 200 { break }
 
             if attempt < maxAttempts, http.statusCode == 429 || http.statusCode >= 500 {
+                DiagnosticLog.log("sign", "Attempt \(attempt): HTTP \(http.statusCode), retrying", level: .warning)
                 onRetry?("The signing server is busy, trying again…")
                 try await pause(attempt: attempt, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
                 attempt += 1
@@ -183,6 +199,7 @@ enum ShortcutSigner {
 
         do {
             return try await MacSignerClient.sign(xml: xml, name: name, pairing: pairing, onRetry: {
+                DiagnosticLog.log("sign", "Mac request failed, retrying", level: .warning)
                 onRetry?("Having trouble reaching your Mac, trying again…")
             })
         } catch let error as MacSignerError {
@@ -207,6 +224,12 @@ enum ShortcutSigner {
     private static func isRetryable(_ error: Error) -> Bool {
         guard let urlError = error as? URLError else { return false }
         return urlError.code == .networkConnectionLost || urlError.code == .cannotConnectToHost
+    }
+
+    // The reason for a failed attempt in log form: the readable text plus the URLError code, which says far more than the text does.
+    private static func describe(_ error: Error) -> String {
+        guard let urlError = error as? URLError else { return error.localizedDescription }
+        return "\(urlError.localizedDescription) [URLError \(urlError.code.rawValue)]"
     }
 
     // Honors a Retry-After value given in seconds, but never makes the user wait long. Waits 2, 4, 6, 8 seconds.

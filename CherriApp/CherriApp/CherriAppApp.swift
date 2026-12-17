@@ -1,7 +1,7 @@
 
 // ===================================
 // Cherri App Entry Point
-// v0.0.2 BUILD 2026-10-21 16:10
+// v0.0.3 BUILD 2026-12-17 05:35
 // Launches the main screen and starts the Premium store so purchases and refunds are picked up from the first frame.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -16,7 +16,10 @@ struct CherriAppApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(premium)
-                .task { premium.start() }
+                .task {
+                    premium.start()
+                    DiagnosticLog.logLaunch()
+                }
         }
     }
 }

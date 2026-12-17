@@ -1,6 +1,6 @@
 // ===================================
 // Get Cherri AI Prompt Intent
-// v0.0.1 BUILD 2026-12-17 02:10
+// v0.0.2 BUILD 2026-12-17 05:35
 // A Shortcuts action that hands back the full "write this in Cherri" prompt for a request, so a Use Model action can write the code. The prompt lives in the app, not in the shortcut.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -33,6 +33,7 @@ struct GetCherriAIPromptIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         // The prompt ends where the request begins, so the model reads the request last.
         let prompt = CherriAIPrompt.text + "\n\nREQUEST:\n" + request
+        DiagnosticLog.log("intent", "Get Cherri AI Prompt: built \(prompt.count) characters for a \(request.count) character request", level: .success)
         Self.debugLog("built a prompt of \(prompt.count) characters for a request of \(request.count) characters")
         return .result(value: prompt)
     }
