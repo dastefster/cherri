@@ -1,6 +1,6 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.61 BUILD 2026-12-17 06:28
+// v0.0.62 BUILD 2026-12-17 06:58
 // Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app. After an update the What's New screen opens once as a sheet (WhatsNewReleases decides what and when); a hand-off from a Shortcuts action closes it first like any other screen, and a brand new install skips it because the Welcome screen just ran. The Report this error button opens the in-app report sheet (ReportSheet).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -31,6 +31,8 @@ struct ContentView: View {
     @State private var showDetails = false
     @State private var copied = false
     @State private var working = false
+    // True for the whole of a compile. working, which drives the spinner and the dimmed buttons, only turns on if a compile runs longer than a moment.
+    @State private var compiling = false
     @State private var exportFile: ExportFile?
     @State private var showingActions = false
     @State private var editor = EditorController()
@@ -265,6 +267,7 @@ struct ContentView: View {
                 .tint(.primary)
             }
             .disabled(working)
+            .allowsHitTesting(!compiling)
             .sheet(isPresented: $showingImport, onDismiss: { sharedLink = nil }) {
                 // The id restarts the sheet if a different link is shared while it is open.
                 ImportView(initialLink: sharedLink, onImported: handleImported, onCopyActions: handleCopyActions)
@@ -506,13 +509,20 @@ struct ContentView: View {
     // The compiler is a Go library that can take a moment on big files, so it runs off the main thread.
     private func compile() {
         let code = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        working = true
-        failed = false
-        showDetails = false
-        copied = false
-        status = "Compiling…"
+        compiling = true
         let started = Date()
         DiagnosticLog.log("compile", "Started (\(code.split(separator: "\n", omittingEmptySubsequences: false).count) lines)")
+
+        // Most compiles take a few milliseconds. Switching the banner to "Compiling…" and dimming the buttons for that long, then switching everything back, made the Compile button jump and the purple controls flicker, so the busy look only appears if the compile is still running after a quarter second.
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard compiling else { return }
+            working = true
+            failed = false
+            showDetails = false
+            copied = false
+            status = "Compiling…"
+        }
 
         Task {
             let outcome = await Task.detached(priority: .userInitiated) { () -> (text: String, failed: Bool) in
@@ -530,9 +540,12 @@ struct ContentView: View {
                 DiagnosticLog.log("compile", "\(outcome.text) (\(seconds) s)", level: .success)
             }
 
+            showDetails = false
+            copied = false
             status = outcome.text
             failed = outcome.failed
             working = false
+            compiling = false
         }
     }
 
