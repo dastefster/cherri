@@ -1,6 +1,6 @@
 // ===================================
 // Helper Server
-// v0.0.5 BUILD 2026-11-21@15:45
+// v0.0.8 BUILD 2026-12-17@07:58
 // Encrypted local HTTP server (TLS-PSK) with GET /health and POST /sign, advertised over Bonjour.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -26,6 +26,7 @@ final class HelperServer {
     var onStatus: ((String) -> Void)?
     var onReady: ((Int) -> Void)?
     var onPhoneConnected: (() -> Void)?
+    var onPhoneIdentified: ((String) -> Void)?
 
     private let queue = DispatchQueue(label: "com.dastefster.CherriHelper.server")
     private var listener: NWListener?
@@ -70,6 +71,8 @@ final class HelperServer {
                 guard let self else { return }
                 Exchange(connection: connection, queue: self.queue, signer: self.signer, onAuthenticated: { [weak self] in
                     self?.onPhoneConnected?()
+                }, onIdentified: { [weak self] name in
+                    self?.onPhoneIdentified?(name)
                 }).begin()
             }
 
@@ -112,14 +115,16 @@ private final class Exchange {
     private let queue: DispatchQueue
     private let signer: Signer
     private let onAuthenticated: () -> Void
+    private let onIdentified: (String) -> Void
     private var buffer = Data()
     private var finished = false
 
-    init(connection: NWConnection, queue: DispatchQueue, signer: Signer, onAuthenticated: @escaping () -> Void) {
+    init(connection: NWConnection, queue: DispatchQueue, signer: Signer, onAuthenticated: @escaping () -> Void, onIdentified: @escaping (String) -> Void) {
         self.connection = connection
         self.queue = queue
         self.signer = signer
         self.onAuthenticated = onAuthenticated
+        self.onIdentified = onIdentified
     }
 
     func begin() {
@@ -165,6 +170,9 @@ private final class Exchange {
     }
 
     private func route(_ request: HTTPRequest) {
+        // Only a phone that passed the encrypted handshake gets this far, so the name is trusted enough to display.
+        if let device = request.device { onIdentified(device) }
+
         switch (request.method, request.path) {
         case ("GET", "/health"):
             let body = "{\"ok\": true, \"name\": \"Cherri Helper\", \"version\": \"\(HelperServer.version)\"}"
@@ -174,7 +182,7 @@ private final class Exchange {
             let started = Date()
             // Signing blocks for seconds, so it runs off the network queue.
             DispatchQueue.global(qos: .userInitiated).async { [self] in
-                let outcome = SignRequest.handle(body: request.body, signer: signer, started: started)
+                let outcome = SignRequest.handle(body: request.body, device: request.device, signer: signer, started: started)
                 queue.async { [self] in
                     switch outcome {
                     case .signed(let data):
@@ -226,6 +234,7 @@ private final class Exchange {
 private struct HTTPRequest {
     let method: String
     let path: String
+    let device: String?
     let body: Data
 
     enum Result {
@@ -248,10 +257,14 @@ private struct HTTPRequest {
         guard parts.count >= 2 else { return .invalid(400, "Bad request.") }
 
         var contentLength = 0
+        var device: String?
         for line in lines.dropFirst() {
             let pieces = line.split(separator: ":", maxSplits: 1)
             if pieces.count == 2, pieces[0].lowercased() == "content-length" {
                 contentLength = Int(pieces[1].trimmingCharacters(in: .whitespaces)) ?? -1
+            }
+            if pieces.count == 2, pieces[0].lowercased() == "x-cherri-device" {
+                device = Self.cleanDeviceName(String(pieces[1]))
             }
         }
         if contentLength < 0 { return .invalid(400, "Bad request.") }
@@ -261,7 +274,14 @@ private struct HTTPRequest {
         guard data.count - bodyStart >= contentLength else { return .needMore }
 
         let body = Data(data[bodyStart..<(bodyStart + contentLength)])
-        return .ready(HTTPRequest(method: String(parts[0]), path: String(parts[1]), body: body))
+        return .ready(HTTPRequest(method: String(parts[0]), path: String(parts[1]), device: device, body: body))
+    }
+
+    // Shown in the menu, so keep it short and printable. Anything else is dropped rather than displayed.
+    private static func cleanDeviceName(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, name.count <= 40, name.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value < 127 }) else { return nil }
+        return name
     }
 }
 
@@ -277,7 +297,7 @@ private enum SignRequest {
     }
 
     // Same body shape the iOS app already sends: {"shortcutName": "...", "shortcut": "<plist xml>"}.
-    static func handle(body: Data, signer: Signer, started: Date) -> Outcome {
+    static func handle(body: Data, device: String?, signer: Signer, started: Date) -> Outcome {
         guard body.count > 0 else { return .failure(400, "Missing request body.", nil) }
 
         guard
@@ -288,20 +308,39 @@ private enum SignRequest {
             plist["WFWorkflowActions"] is [Any]
         else {
             Log.write("400 bad request (\(body.count) bytes)")
+            remember(.rejected, name: nil, device: device, bytesIn: body.count, bytesOut: 0, timing: Signer.Timing(), started: started)
             return .failure(400, "That does not look like a compiled Shortcut.", nil)
         }
 
+        var timing = Signer.Timing()
         do {
-            let signed = try signer.sign(plist: Data(xml.utf8))
+            let signed = try signer.sign(plist: Data(xml.utf8), timing: &timing)
             Log.write(String(format: "200 signed %d bytes in, %d bytes out, %.1fs", xml.utf8.count, signed.count, Date().timeIntervalSince(started)))
+            remember(.signed, name: name, device: device, bytesIn: xml.utf8.count, bytesOut: signed.count, timing: timing, started: started)
             return .signed(signed)
         } catch Signer.Failure.busy {
             Log.write("503 busy")
+            remember(.busy, name: name, device: device, bytesIn: xml.utf8.count, bytesOut: 0, timing: timing, started: started)
             return .failure(503, "Signing is busy right now. Try again in a moment.", 10)
         } catch {
             let code = String(format: "%06x", Int.random(in: 0..<0xFFFFFF))
             Log.write("502 sign failed [\(code)]: \(error.localizedDescription)")
+            remember(.failed, name: name, device: device, bytesIn: xml.utf8.count, bytesOut: 0, timing: timing, started: started, code: code)
             return .failure(502, "Signing failed on this Mac (code \(code)). Make sure it is signed in to iCloud and online.", nil)
         }
+    }
+
+    // Names are kept only when the person has switched that on, because a list of shortcut names is the one thing here that is about what they make, not how the Mac performed.
+    private static func remember(_ outcome: SignRecord.Outcome, name: String?, device: String?, bytesIn: Int, bytesOut: Int, timing: Signer.Timing, started: Date, code: String? = nil) {
+        let state = SigningHistory.macState()
+        let keepName = UserDefaults.standard.bool(forKey: SigningHistory.namesKey)
+        SigningHistory.shared.add(SignRecord(
+            id: UUID(), date: started, name: keepName ? name : nil, phone: device,
+            bytesIn: bytesIn, bytesOut: bytesOut,
+            waitSeconds: timing.waited, signSeconds: timing.signing, totalSeconds: Date().timeIntervalSince(started),
+            attempts: timing.attempts, outcome: outcome, errorCode: code,
+            thermal: state.thermal, lowPower: state.lowPower, onBattery: state.onBattery,
+            firstAttemptSeconds: timing.firstAttemptSeconds, retryReason: timing.firstFailure
+        ))
     }
 }

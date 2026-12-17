@@ -1,7 +1,7 @@
 // ===================================
 // Settings Window
-// v0.0.6 BUILD 2026-11-21@15:45
-// The Settings window for Cherri Helper: icon tabs across the top, each one sized to fit so nothing ever needs scrolling.
+// v0.0.10 BUILD 2026-12-17@09:19
+// The Settings window for Cherri Helper: icon tabs across the top, each one sized to fit.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -12,9 +12,24 @@ import SwiftUI
 // WINDOW
 // ===================================
 
+// A taller tab grows the window downward from its top edge, so this slides it back up whenever the bottom would end up below the screen.
+@MainActor
+final class SettingsWindowDelegate: NSObject, NSWindowDelegate {
+    func windowDidResize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var origin = window.frame.origin
+        if origin.y < visible.minY { origin.y = visible.minY }
+        // Checked last, so if the window is taller than the screen its top and the tabs stay reachable.
+        if origin.y + window.frame.height > visible.maxY { origin.y = visible.maxY - window.frame.height }
+        if origin != window.frame.origin { window.setFrameOrigin(origin) }
+    }
+}
+
 @MainActor
 enum SettingsWindow {
     private(set) static var window: NSWindow?
+    private static let delegate = SettingsWindowDelegate()
 
     static func show() {
         if window == nil {
@@ -22,11 +37,17 @@ enum SettingsWindow {
             tabs.tabStyle = .toolbar
             tabs.addTabViewItem(pane("General", symbol: "gearshape", GeneralPane(model: HelperModel.shared)))
             tabs.addTabViewItem(pane("Pairing", symbol: "qrcode", PairingPane(model: HelperModel.shared)))
+            tabs.addTabViewItem(pane("Activity", symbol: "chart.xyaxis.line", ActivityPane()))
             tabs.addTabViewItem(pane("Support", symbol: "lifepreserver", SupportPane(model: HelperModel.shared)))
 
+            // Without a title the window reads "Untitled"; the tab controller's title is what the window shows.
+            tabs.title = "Cherri Helper"
+
             let created = NSWindow(contentViewController: tabs)
+            created.title = "Cherri Helper"
             created.styleMask = [.titled, .closable]
             created.isReleasedWhenClosed = false
+            created.delegate = delegate
             created.center()
             window = created
         }
@@ -51,7 +72,7 @@ enum SettingsWindow {
 // ===================================
 
 // Label on the left, controls on the right, like the settings in Amphetamine and Onyx.
-private struct Row<Content: View>: View {
+struct Row<Content: View>: View {
     let label: String
     @ViewBuilder var content: Content
 
@@ -65,7 +86,7 @@ private struct Row<Content: View>: View {
     }
 }
 
-private struct Note: View {
+struct Note: View {
     let text: String
 
     var body: some View {
@@ -76,7 +97,7 @@ private struct Note: View {
     }
 }
 
-private struct PaneFrame<Content: View>: View {
+struct PaneFrame<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -84,6 +105,8 @@ private struct PaneFrame<Content: View>: View {
             .padding(24)
             .frame(width: 520)
             .fixedSize(horizontal: false, vertical: true)
+            // Every pane's switches, checkboxes and pickers pick this up, so the brand color shows up everywhere without painting the window red.
+            .tint(Color.cherry)
     }
 }
 

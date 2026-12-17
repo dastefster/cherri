@@ -1,6 +1,6 @@
 // ===================================
 // Helper Model
-// v0.0.2 BUILD 2026-11-21@15:45
+// v0.0.4 BUILD 2026-12-17@07:25
 // The helper's shared state: server status, pairing link, first-run and paired flags, and start-at-login.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -20,6 +20,7 @@ final class HelperModel: ObservableObject {
     private enum Key {
         static let welcomeDone = "hasCompletedWelcome"
         static let everPaired = "hasEverPaired"
+        static let phoneName = "pairedPhoneName"
     }
 
     @Published private(set) var status = "Starting up…"
@@ -28,6 +29,15 @@ final class HelperModel: ObservableObject {
     @Published private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published private(set) var lastPhoneContact: Date?
     @Published private(set) var hasEverPaired: Bool
+    @Published private(set) var phoneName: String?
+
+    // The menu-bar line: short enough to fit, and about what matters now. The phone sends its model name (iPhone 17 Pro) with each request; until it has, this just says "your iPhone".
+    var menuStatus: String {
+        if status == "Starting up…" || status.hasPrefix("Cherri Helper couldn't start") { return status }
+        guard hasEverPaired else { return "Waiting to pair with your iPhone" }
+        if let phoneName { return phoneName == "iPad" ? "Paired with your iPad" : "Paired iPhone: \(phoneName)" }
+        return "Paired with your iPhone"
+    }
 
     let serviceName: String
     private let store = PairingStore()
@@ -37,6 +47,7 @@ final class HelperModel: ObservableObject {
     private init() {
         serviceName = "Cherri Helper (\(Host.current().localizedName ?? "Mac"))"
         hasEverPaired = UserDefaults.standard.bool(forKey: Key.everPaired)
+        phoneName = UserDefaults.standard.string(forKey: Key.phoneName)
 
         // A Mac that already had a pairing key before the welcome screen existed has been through setup, so an update never greets it like a stranger.
         if !store.isNew, defaults.object(forKey: Key.welcomeDone) == nil {
@@ -48,6 +59,9 @@ final class HelperModel: ObservableObject {
         }
         server.onReady = { [weak self] port in
             Task { @MainActor in self?.portReady(port) }
+        }
+        server.onPhoneIdentified = { [weak self] name in
+            Task { @MainActor in self?.rememberPhone(name) }
         }
         server.onPhoneConnected = { [weak self] in
             Task { @MainActor in self?.phoneConnected() }
@@ -88,11 +102,20 @@ final class HelperModel: ObservableObject {
         }
     }
 
+    // Kept so the menu still names the phone after a relaunch, before it has made a new request.
+    private func rememberPhone(_ name: String) {
+        guard name != phoneName else { return }
+        phoneName = name
+        defaults.set(name, forKey: Key.phoneName)
+    }
+
     func resetPairing() {
         store.regenerate()
         showQR = false
         hasEverPaired = false
         lastPhoneContact = nil
+        phoneName = nil
+        defaults.removeObject(forKey: Key.phoneName)
         defaults.set(false, forKey: Key.everPaired)
         start()
     }

@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Helper
-// v0.0.12 BUILD 2026-11-21@16:30
+// v0.0.13 BUILD 2026-12-17@07:18
 // Menu-bar app that signs Shortcuts for Cherri Shortcuts on this Mac, over an encrypted local connection.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -93,13 +93,17 @@ struct HelperMenuView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Cherri Helper").font(.headline)
-            Text(model.status).font(.caption).foregroundStyle(.secondary)
+            // Wraps instead of cutting off, so a long message (like a startup error) is always readable in full.
+            Text(model.menuStatus)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Divider()
 
-            Button("Pair an iPhone…") { PairingWindow.show() }
-            Button("Settings…") { SettingsWindow.show() }
+            Button("Pair an iPhone") { PairingWindow.show() }
+            Button("Settings") { SettingsWindow.show() }
                 .keyboardShortcut(",")
-            Button("Help…") { HelpLinks.open() }
+            Button("Help") { HelpLinks.open() }
 
             Divider()
             Button("Quit Cherri Helper") { NSApplication.shared.terminate(nil) }
