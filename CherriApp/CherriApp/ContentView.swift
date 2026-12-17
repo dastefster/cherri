@@ -1,6 +1,6 @@
 // ===================================
 // Cherri App Main Screen
-// v0.0.55 BUILD 2026-12-16 15:50
+// v0.0.59 BUILD 2026-12-17 05:26
 // Type Cherri code (saved between launches), insert actions and values at the cursor from the picker, compile it with the embedded compiler, or export it: sign via the custom signing server and open the share sheet to import into Shortcuts. Import pulls an existing shortcut in from an iCloud link (pasted, or shared to the app from the Shortcuts app) in the Import sheet, which also asks whether to turn it back into Cherri code or copy some of its actions (Copy Actions opens the action list, ActionGrabberView). The title bar shows the shortcut's icon, color and name (read from the code's '#define' lines); tapping it opens the editor for all three. Clearing the editor first saves the code to disk, and a restore button next to the trash can swaps it back in, even after the app is closed. A paste button beside it replaces the code with the text on the clipboard the same way (the old code goes to the restore slot first); its icon is purple only while the clipboard holds text. Restoring over typed code keeps that code as the new cleared copy, so a second tap swaps back. The Edit in Cherri Shortcuts action leaves code for the editor (PendingEdit), which loads through the same replace question as an import, after first closing anything open on top of the editor (Settings, the Guide, the Actions picker, the Import sheet), so the question can't end up hidden behind another screen. An import that contains actions Cherri Shortcuts doesn't support yet shows a notice naming the apps they come from (ThirdPartyActions), with an Open Actions button when they come from the Actions app. After an update the What's New screen opens once as a sheet (WhatsNewReleases decides what and when); a hand-off from a Shortcuts action closes it first like any other screen, and a brand new install skips it because the Welcome screen just ran.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -25,7 +25,8 @@ struct ContentView: View {
         get { sourceStore.clearedBackup }
         nonmutating set { sourceStore.clearedBackup = newValue }
     }
-    @State private var status = "Cherri \(CherriCompilerVersion())"
+    // Empty until something happens: the app and compiler versions already live in Settings > About, so a fresh launch shows no status line at all.
+    @State private var status = ""
     @State private var failed = false
     @State private var showDetails = false
     @State private var copied = false
@@ -59,6 +60,8 @@ struct ContentView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ExportSettings.confirmKey) private var confirmBeforeExport = false
+    // Read through AppStorage (not LocalSigner.usesMac) so the screen updates the moment the signing mode changes in Settings.
+    @AppStorage(LocalSigner.modeKey) private var signingMode = LocalSigner.serverMode
     @State private var confirmingExport = false
     @AppStorage(ExportSettings.tipKey) private var showShareTip = false
     // The tip always shows once, on the very first export, even with the Show Export Tip setting off.
@@ -284,10 +287,13 @@ struct ContentView: View {
                 )
             }
 
-            Text("Export sends your shortcut to \(LocalSigner.destination) to be signed.")
-                .font(.caption)
-                .foregroundStyle(Color.helperText)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // Only for the signing server: with My Mac the person set that route up on purpose and the shortcut never leaves their own machines, so the line is just noise. It stays for the server because it is the one on-screen notice that Export sends the shortcut off the device.
+            if signingMode != LocalSigner.macMode {
+                Text("Export sends your shortcut to \(LocalSigner.destination) to be signed.")
+                    .font(.caption)
+                    .foregroundStyle(Color.helperText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             statusArea
         }
@@ -374,11 +380,60 @@ struct ContentView: View {
     // The compiler prints warnings (with long doc blocks) before the real error, so the useful line is the last "Error:" line.
     private var headline: String {
         let lines = status.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-        return lines.last(where: { $0.hasPrefix("Error:") }) ?? lines.last ?? status
+        let errorLine = lines.last(where: { $0.hasPrefix("Error:") }) ?? lines.last ?? status
+
+        // Errors that print the action's doc block put the "(line:col)" after the block, on the last line, so without this the headline loses where the problem is.
+        let location = #"\(\d+:\d+\)$"#
+        if errorLine.range(of: location, options: .regularExpression) == nil,
+           let last = lines.last,
+           let found = last.range(of: location, options: .regularExpression) {
+            return "\(errorLine) \(last[found])"
+        }
+        return errorLine
     }
 
     private var hasDetails: Bool {
         status.contains("\n")
+    }
+
+    // Every control here is at least 44pt tall: the strip sits tight between the editor and the keyboard, and the old footnote-sized text links were hard to hit.
+    private var copyButton: some View {
+        Button(copied ? "Copied" : "Copy full message") {
+            UIPasteboard.general.string = status
+            copied = true
+        }
+        .font(.subheadline)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private var detailsButton: some View {
+        Button {
+            showDetails.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Text(showDetails ? "Hide details" : "Show details")
+                Image(systemName: showDetails ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+            }
+        }
+        .font(.subheadline)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    // Still opens the feedback form for now; it gets rewired to the in-app report sheet once that exists.
+    private var reportButton: some View {
+        Link(destination: Feedback.url(error: headline)) {
+            Label("Report this error", systemImage: "flag.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color("CherriPurpleText"))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Capsule().fill(Color("CherriPurpleText").opacity(0.15)))
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -392,25 +447,25 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
 
-                HStack(spacing: 20) {
-                    Button(copied ? "Copied" : "Copy full message") {
-                        UIPasteboard.general.string = status
-                        copied = true
+                // One row when it fits; on narrow phones or big text sizes Details drops under Copy, so nothing clips.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        copyButton
+                        if hasDetails { detailsButton }
+                        Spacer(minLength: 8)
+                        reportButton
                     }
-
-                    if hasDetails {
-                        Button(showDetails ? "Hide details" : "Show details") {
-                            showDetails.toggle()
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 8) {
+                            copyButton
+                            Spacer(minLength: 8)
+                            reportButton
                         }
+                        if hasDetails { detailsButton }
                     }
                 }
-                .font(.footnote)
                 // Neutral so the red error line stays the only red thing here and these still read as buttons.
                 .tint(.primary)
-
-                Link("Send Feedback about this error", destination: Feedback.url(error: headline))
-                    .font(.footnote)
-                    .tint(.primary)
 
                 if showDetails {
                     FittingScrollView(maxHeight: 140) {
@@ -422,7 +477,7 @@ struct ContentView: View {
                     }
                 }
             }
-        } else {
+        } else if !status.isEmpty {
             // The spinner shows for the whole compile, sign or import, so a quick failure still reads as "it tried" and a 4 to 5 second sign doesn't look frozen.
             HStack(alignment: .top, spacing: 8) {
                 if working {
