@@ -1,7 +1,7 @@
 // ===================================
 // Settings
-// v0.0.25 BUILD 2026-12-16 15:50
-// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (versions, What's New, credits, licenses, one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
+// v0.0.27 BUILD 2026-12-17 04:44
+// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page, and one Send Feedback row that opens a small menu: form or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -15,6 +15,16 @@ import Cherri
 // The code the editor starts with, and what "Reset Editor" goes back to.
 enum StarterCode {
     static let text = "alert(\"Hello from Cherri\")\n"
+}
+
+// The App Store listing, used by the Rate row. The numeric ID is in the listing's URL after /id; the row stays hidden if it is ever left empty.
+enum AppStoreInfo {
+    static let appID = "6823830776"
+
+    static var reviewURL: URL? {
+        guard !appID.isEmpty else { return nil }
+        return URL(string: "https://apps.apple.com/app/id\(appID)?action=write-review")
+    }
 }
 
 enum ExportSettings {
@@ -81,13 +91,6 @@ struct SettingsView: View {
     
     // Only used to show the current icon name on the row; the picker screen does the switching.
     @State private var activeIcon: String = UIApplication.shared.alternateIconName ?? "AppIcon"
-
-    private var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(version) (\(build))"
-    }
 
     var body: some View {
         List {
@@ -192,39 +195,42 @@ struct SettingsView: View {
             }
 
             Section("About") {
-                LabeledContent {
-                    Text(appVersion)
+                NavigationLink {
+                    AboutView()
                 } label: {
-                    SettingsLabel(title: "Cherri Shortcuts", symbol: "info.circle.fill", color: .gray)
+                    SettingsLabel(title: "About", symbol: "info.circle.fill", color: .gray)
                 }
                 NavigationLink {
                     WhatsNewView(releases: WhatsNew.history)
                 } label: {
                     SettingsLabel(title: "What's New", symbol: "sparkles", color: .orange)
                 }
-                LabeledContent {
-                    Text(CherriCompilerVersion())
+                // Opens the review sheet in the App Store app. Hidden if AppStoreInfo.appID is ever left empty.
+                // The yellow is a touch deeper than the system yellow so the white star stands out.
+                if let reviewURL = AppStoreInfo.reviewURL {
+                    Link(destination: reviewURL) {
+                        SettingsLabel(title: "Rate on the App Store", symbol: "star.fill", color: Color(red: 0.96, green: 0.74, blue: 0.0))
+                    }
+                    .tint(Color("CherriPurpleText"))
+                }
+                // One row; the form-or-email choice lives on its own screen so the list stays short.
+                NavigationLink {
+                    FeedbackView()
                 } label: {
-                    SettingsLabel(title: "Cherri Compiler", symbol: "hammer.fill", color: .pink)
+                    SettingsLabel(title: "Send Feedback", symbol: "text.bubble.fill", color: .green)
                 }
                 Link(destination: URL(string: "https://cherrilang.org")!) {
                     SettingsLabel(title: "Cherri Language", symbol: "globe", color: .blue)
+                }
+                .tint(Color("CherriPurpleText"))
+                Link(destination: URL(string: "https://dastefster.github.io/cherricuts/privacy.html")!) {
+                    SettingsLabel(title: "Privacy Policy", symbol: "hand.raised.fill", color: .blue)
                 }
                 .tint(Color("CherriPurpleText"))
                 NavigationLink {
                     LicensesView()
                 } label: {
                     SettingsLabel(title: "Licenses", symbol: "doc.text.fill", color: .gray)
-                }
-                Link(destination: URL(string: "https://dastefster.github.io/cherricuts/privacy.html")!) {
-                    SettingsLabel(title: "Privacy Policy", symbol: "hand.raised.fill", color: .blue)
-                }
-                .tint(Color("CherriPurpleText"))
-                // One row; the form-or-email choice lives on its own screen so the list stays short.
-                NavigationLink {
-                    FeedbackView()
-                } label: {
-                    SettingsLabel(title: "Send Feedback", symbol: "text.bubble.fill", color: .green)
                 }
             }
 
