@@ -1,6 +1,6 @@
 // ===================================
 // Import View
-// v0.0.8 BUILD 2026-11-23 08:20
+// v0.0.9 BUILD 2026-12-16 18:15
 // The Import sheet, and the one home for the whole import: paste a Shortcuts iCloud link (with Apple's no-prompt Paste button) or arrive here from the Share extension with the link already filled in, download the shortcut (or pick one of the last 10 from Recent, which opens without downloading), then choose what to do with it (import it as code, or copy actions). Errors, with the contact-support button, stay in this sheet. It only closes once a choice is made.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -300,10 +300,10 @@ struct ImportView: View {
 
     // Asks iOS what kind of text is on the clipboard without reading it, so there is no paste prompt. It can only say "looks like a web link", not which one.
     private func checkClipboard() {
-        UIPasteboard.general.detectPatterns(for: [.probableWebURL]) { result in
-            if case .success(let patterns) = result {
-                DispatchQueue.main.async { clipboardMayHaveLink = patterns.contains(.probableWebURL) }
-            }
+        let link: PartialKeyPath<UIPasteboard.DetectedValues> = \.probableWebURL
+        Task {
+            guard let patterns = try? await UIPasteboard.general.detectedPatterns(for: [link]) else { return }
+            clipboardMayHaveLink = patterns.contains(link)
         }
     }
 

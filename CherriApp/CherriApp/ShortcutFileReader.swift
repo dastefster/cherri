@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut File Reader
-// v0.0.4 BUILD 2026-12-02 10:58
+// v0.0.5 BUILD 2026-12-16 18:15
 // Opens a signed .shortcut file (the AEA archive Shortcuts hands to an action) and returns the shortcut's property list, entirely on the device with Apple's own archive framework.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -46,7 +46,7 @@ nonisolated enum ShortcutFileReader {
         }
         defer { try? file.close() }
 
-        guard let context = try? ArchiveEncryptionContext(from: file) else { throw ReadError.unreadable }
+        guard let context = ArchiveEncryptionContext(from: file) else { throw ReadError.unreadable }
         try context.setSigningPublicKey(try signingKey(in: context))
 
         guard let decrypted = ArchiveByteStream.decryptionStream(readingFrom: file, encryptionContext: context, flags: [], threadCount: 0) else {

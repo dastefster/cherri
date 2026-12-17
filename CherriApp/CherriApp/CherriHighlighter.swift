@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Syntax Highlighter
-// v0.0.8 BUILD 2026-11-17 11:25
+// v0.0.9 BUILD 2026-12-16 18:15
 // Colors comments, strings, numbers, operators, type names, keywords, #directives, @variables, declared names (const, loop and function parameters) and action calls in a text view using the current theme. Regex passes only, so it stays instant on normal-sized shortcuts.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -46,10 +46,17 @@ final class FramedTextView: UITextView {
         layer.borderColor = visible ? resolved?.cgColor : nil
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
-            updateFrame()
+    private var watchesAppearance = false
+
+    // Registered once the view has a window, because the trait registration API replaces traitCollectionDidChange and the frame also needs one refresh once the real traits are known.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateFrame()
+
+        guard !watchesAppearance else { return }
+        watchesAppearance = true
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self]) { (view: FramedTextView, _) in
+            view.updateFrame()
         }
     }
 }

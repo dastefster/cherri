@@ -1,6 +1,6 @@
  // ===================================
 // Action Catalog
-// v0.0.11 BUILD 2026-12-16 18:05
+// v0.0.12 BUILD 2026-12-16 18:15
 // Loads the list of every Cherri action from the embedded compiler, gives each a readable name, and turns an action into starter code to insert.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -113,7 +113,7 @@ extension CatalogAction {
     }
 
     // Cherri's own doc comments mislabel two actions (copy-paste slips upstream: Take Video is titled "Take Photo", Play Later is titled "Play Next"), and one is out of date (Apple renamed Show Result to Show Content), so they're corrected here. If Cherri fixes them, these just say the same thing. Search still finds the old name, because it also reads the documented title.
-    private static let titleFixes: [String: String] = [
+    private nonisolated static let titleFixes: [String: String] = [
         "takeVideo": "Take Video",
         "playLater": "Play Later",
         "show": "Show Content",
@@ -121,7 +121,7 @@ extension CatalogAction {
     ]
 
     // The documented title when Cherri has one, otherwise the call name split into words. Not Apple's official name, just readable.
-    var displayName: String {
+    nonisolated var displayName: String {
         if let fix = Self.titleFixes[name] {
             return fix
         }
@@ -183,7 +183,7 @@ extension CatalogParam {
 
 extension String {
     // "getBatteryLevel" becomes "Get Battery Level" and "getURL" becomes "Get URL".
-    var spacedFromCamelCase: String {
+    nonisolated var spacedFromCamelCase: String {
         let chars = Array(self)
         var result = ""
 

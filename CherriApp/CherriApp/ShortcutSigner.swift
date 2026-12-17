@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Signer Client
-// v0.0.13 BUILD 2026-11-21 10:07
+// v0.0.14 BUILD 2026-12-16 18:15
 // Sends a compiled (unsigned) Shortcut plist to the custom signing server and returns the signed .shortcut bytes. Signs on the user's own Mac instead, over an encrypted local connection, when My Mac is chosen in Settings (see LocalSigner and MacPairing).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -69,11 +69,11 @@ enum ShortcutSignerError: LocalizedError {
 enum ShortcutSigner {
     // The signing server is a small service on the developer's Mac, reached through a Tailscale Funnel address.
     // The address stays the same across restarts, so changing it means shipping a new build.
-    static let server = URL(string: "https://macbook-pro.tail9f62f6.ts.net")!
+    nonisolated static let server = URL(string: "https://macbook-pro.tail9f62f6.ts.net")!
     static let endpoint = server.appendingPathComponent("sign")
 
     // The server turns away anything that doesn't start with "CherriApp/", and the detail in brackets only helps tell requests apart in its log.
-    static func userAgent(detail: String) -> String {
+    nonisolated static func userAgent(detail: String) -> String {
         "CherriApp/0.0.2 (\(detail))"
     }
 
@@ -129,7 +129,7 @@ enum ShortcutSigner {
             } catch {
                 if isRetryable(error) { droppedConnections += 1 }
                 if attempt < maxAttempts, droppedConnections < 2, isRetryable(error) {
-                    await onRetry?("Having trouble reaching the signing server, trying again…")
+                    onRetry?("Having trouble reaching the signing server, trying again…")
                     try await pause(attempt: attempt)
                     attempt += 1
                     continue
@@ -147,7 +147,7 @@ enum ShortcutSigner {
             if http.statusCode == 200 { break }
 
             if attempt < maxAttempts, http.statusCode == 429 || http.statusCode >= 500 {
-                await onRetry?("The signing server is busy, trying again…")
+                onRetry?("The signing server is busy, trying again…")
                 try await pause(attempt: attempt, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
                 attempt += 1
                 continue
@@ -183,7 +183,7 @@ enum ShortcutSigner {
 
         do {
             return try await MacSignerClient.sign(xml: xml, name: name, pairing: pairing, onRetry: {
-                await onRetry?("Having trouble reaching your Mac, trying again…")
+                onRetry?("Having trouble reaching your Mac, trying again…")
             })
         } catch let error as MacSignerError {
             switch error {
