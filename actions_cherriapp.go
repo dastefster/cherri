@@ -29,7 +29,7 @@ func init() {
 	actions["log"] = &actionDefinition{
 		doc: selfDoc{
 			title:       "Log Step",
-			description: "Adds a line to the Cherri Shortcuts log, with the time it ran, without opening the app. The level (info, success, warning or error) sets its icon and color in the log. Open the log in the app to see where a shortcut got to.",
+			description: "Records shortcut data in Cherri's developer log, with timestamps and selectable Info, Success, Warning, or Error levels. Log text, JSON, and other data to inspect execution and troubleshoot your shortcuts.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
 		},
@@ -59,7 +59,7 @@ func init() {
 	actions["getCherriCode"] = &actionDefinition{
 		doc: selfDoc{
 			title:       "Get Cherri Code",
-			description: "Turns a shortcut back into readable Cherri code, so you can see how it works, edit it, or recompile it.",
+			description: "Unlock the inner workings of your shortcuts. Convert any shortcut into readable Cherri code, exposing its complete structure and logic for inspection and development like never before.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
 		},
@@ -81,7 +81,7 @@ func init() {
 	actions["editShortcutInCherri"] = &actionDefinition{
 		doc: selfDoc{
 			title:       "Edit Shortcut in Cherri",
-			description: "Opens Cherri Shortcuts with a shortcut turned into Cherri code in the editor. It needs a shortcut, not text: choose it with Get My Shortcuts and Choose from List. To open code you already have as text, use Edit in Cherri.",
+			description: "Imports an existing shortcut into Cherri, converting it into Cherri code and opening it directly in the editor. Select a shortcut using Get My Shortcuts and Choose from List. To open code you already have as text, use Edit in Cherri.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
 		},
@@ -94,6 +94,14 @@ func init() {
 				key:       "shortcut",
 				validType: Variable,
 			},
+			{
+				// Shortcuts shows this toggle on both Edit actions because they bring the app forward. On by default, like Shortcuts.
+				name:         "openWhenRun",
+				key:          "OpenWhenRun",
+				validType:    Bool,
+				optional:     true,
+				defaultValue: true,
+			},
 		},
 	}
 
@@ -101,7 +109,7 @@ func init() {
 	actions["editInCherri"] = &actionDefinition{
 		doc: selfDoc{
 			title:       "Edit in Cherri",
-			description: "Opens Cherri Shortcuts with this Cherri code loaded in the editor, ready to edit and compile. It takes Cherri code as text. To open a whole shortcut, use Edit Shortcut in Cherri.",
+			description: "Master your Cherri code in the editor. Opens Cherri Shortcuts with your code loaded and ready to edit and compile. To open a whole shortcut, use Edit Shortcut in Cherri.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
 		},
@@ -114,6 +122,56 @@ func init() {
 				key:       "code",
 				validType: String,
 			},
+			{
+				// Shortcuts shows this toggle on both Edit actions because they bring the app forward. On by default, like Shortcuts.
+				name:         "openWhenRun",
+				key:          "OpenWhenRun",
+				validType:    Bool,
+				optional:     true,
+				defaultValue: true,
+			},
 		},
+	}
+
+	// The parameter key is the Swift property name (request). It runs without opening the app, and the prompt it returns is built inside the app, so the instructions never live in the shortcut.
+	actions["getCherriAIPrompt"] = &actionDefinition{
+		doc: selfDoc{
+			title:       "Get Cherri AI Prompt",
+			description: "Equips an AI model with the context it needs to write Cherri code. Pair it with a natural-language request and a compatible AI model action to unlock a new level of shortcut creation.",
+			category:    "thirdparty",
+			subcategory: "Cherri Shortcuts",
+		},
+		appIdentifier: cherriAppBundleIdentifier,
+		identifier:    "GetCherriAIPromptIntent",
+		appIntent:     cherriAppIntent("GetCherriAIPromptIntent"),
+		parameters: []parameterDefinition{
+			{
+				name:      "request",
+				key:       "request",
+				validType: String,
+			},
+		},
+		outputType: String,
+	}
+
+	// The parameter key is the Swift property name (code). It runs without opening the app and returns a signed shortcut file, so the result is a variable like other file results.
+	actions["makeShortcutFromCherriCode"] = &actionDefinition{
+		doc: selfDoc{
+			title:       "Make Shortcut from Cherri Code",
+			description: "Compiles Cherri code and signs it, then gives you back a shortcut file ready to run.",
+			category:    "thirdparty",
+			subcategory: "Cherri Shortcuts",
+		},
+		appIdentifier: cherriAppBundleIdentifier,
+		identifier:    "MakeShortcutFromCherriCodeIntent",
+		appIntent:     cherriAppIntent("MakeShortcutFromCherriCodeIntent"),
+		parameters: []parameterDefinition{
+			{
+				name:      "code",
+				key:       "code",
+				validType: String,
+			},
+		},
+		outputType: Variable,
 	}
 }

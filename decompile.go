@@ -1480,6 +1480,11 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 		}
 
 		switch param.validType {
+		case Variable:
+			// Shortcuts writes an action's input or chosen shortcut as an empty value when nothing is set. That decompiled to "", which is text and never compiles for a variable parameter, so the whole import failed to compile.
+			if argValue == `""` {
+				argValue = "nil"
+			}
 		case Integer:
 			if startsWith(Ask, argValue) {
 				break
@@ -1660,11 +1665,28 @@ func matchAction(action *ShortcutAction) (name string, definition actionDefiniti
 			if name != "run" && name != "runSelf" {
 				return
 			}
-			var workflow = action.WFWorkflowActionParameters["WFWorkflow"].(map[string]interface{})
+			var workflow, hasWorkflow = action.WFWorkflowActionParameters["WFWorkflow"].(map[string]interface{})
+			// A Run Shortcut with no shortcut chosen has no WFWorkflow at all, and asserting it crashed the whole import. A Run Self with no output writes isSelf on its own, so that is kept as Run Self and anything else is a plain Run Shortcut.
+			if !hasWorkflow {
+				var selfFlag, _ = action.WFWorkflowActionParameters["isSelf"].(bool)
+				if selfFlag {
+					name = "runSelf"
+					definition = *actions["runSelf"]
+				} else if name == "runSelf" {
+					name = "run"
+					for _, candidate := range splitActions {
+						if candidate.identifier == "run" {
+							definition = *candidate.definition
+						}
+					}
+				}
+				return
+			}
 			if _, isSelf := workflow["isSelf"]; !isSelf {
 				return
 			}
-			if workflow["isSelf"].(bool) || action.WFWorkflowActionParameters["WFWorkflowName"] == basename {
+			var selfValue, _ = workflow["isSelf"].(bool)
+			if selfValue || action.WFWorkflowActionParameters["WFWorkflowName"] == basename {
 				name = "runSelf"
 				definition = *actions["runSelf"]
 			} else {
