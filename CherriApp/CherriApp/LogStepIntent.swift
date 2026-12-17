@@ -1,6 +1,6 @@
 // ===================================
 // Log Step Intent
-// v0.0.4 BUILD 2026-12-02 16:20
+// v0.0.6 BUILD 2026-12-17 17:55
 // Cherri Shortcuts' first own Shortcuts action: Log Step adds one line, made of one or more messages and an optional level, to the in-app log without opening the app.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -15,7 +15,7 @@ import AppIntents
 struct LogStepIntent: AppIntent {
     static let title: LocalizedStringResource = "Log Step"
     static let description = IntentDescription(
-        "Adds a line to the Cherri Shortcuts log, with the time it ran. Open the log in the app to see where a shortcut got to.",
+        "Records shortcut data in Cherri's developer log, with timestamps and selectable Info, Success, Warning, or Error levels. Log text, JSON, and other data to inspect execution and troubleshoot your shortcuts.",
         categoryName: "Cherri Shortcuts"
     )
 

@@ -1,6 +1,6 @@
 // ===================================
 // Make Shortcut From Cherri Code Intent
-// v0.0.3 BUILD 2026-12-17 05:35
+// v0.0.4 BUILD 2026-12-17 17:21
 // A Shortcuts action that compiles Cherri code, signs it the way Export does, and returns the finished .shortcut file, so a shortcut can hand it straight to the Shortcuts import screen without opening the app.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -40,7 +40,7 @@ nonisolated enum MakeShortcutError: Error, CustomLocalizedStringResourceConverti
 struct MakeShortcutFromCherriCodeIntent: AppIntent {
     static let title: LocalizedStringResource = "Make Shortcut from Cherri Code"
     static let description = IntentDescription(
-        "Compiles Cherri code and signs it, then gives you back a shortcut file ready to import. Signing follows the choice in Cherri Shortcuts settings.",
+        "Compiles Cherri code and signs it, then gives you back a shortcut file ready to run.",
         categoryName: "Cherri Shortcuts"
     )
 

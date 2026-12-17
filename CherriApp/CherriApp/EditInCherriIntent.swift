@@ -1,7 +1,7 @@
 
 // ===================================
 // Edit in Cherri Intent
-// v0.0.2 BUILD 2026-12-03 03:35
+// v0.0.3 BUILD 2026-12-17 17:21
 // Cherri Shortcuts' second real Shortcuts action: hands Cherri code to the app, which opens with the code loaded in the editor, ready to edit and compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -35,7 +35,7 @@ nonisolated enum EditInCherriError: Error, CustomLocalizedStringResourceConverti
 struct EditInCherriIntent: AppIntent {
     static let title: LocalizedStringResource = "Edit in Cherri"
     static let description = IntentDescription(
-        "Opens Cherri Shortcuts with this Cherri code loaded in the editor, ready to edit and compile.",
+        "Master your Cherri code in the editor. Opens Cherri Shortcuts with your code loaded and ready to edit and compile.",
         categoryName: "Cherri Shortcuts"
     )
 

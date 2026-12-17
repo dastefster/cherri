@@ -1,7 +1,7 @@
 
 // ===================================
 // Get Cherri Code Intent
-// v0.0.3 BUILD 2026-12-17 05:35
+// v0.0.4 BUILD 2026-12-17 17:21
 // Cherri Shortcuts' first real Shortcuts action: hands it a shortcut and it returns the shortcut as Cherri code, read and decompiled entirely on the device.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -37,7 +37,7 @@ nonisolated enum GetCherriCodeError: Error, CustomLocalizedStringResourceConvert
 struct GetCherriCodeIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Cherri Code"
     static let description = IntentDescription(
-        "Turns a shortcut back into readable Cherri code, so you can see how it works, edit it, or recompile it.",
+        "Unlock the inner workings of your shortcuts. Convert any shortcut into readable Cherri code, exposing its complete structure and logic for inspection and development like never before.",
         categoryName: "Cherri Shortcuts"
     )
 

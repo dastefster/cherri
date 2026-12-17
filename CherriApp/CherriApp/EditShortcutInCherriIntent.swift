@@ -1,6 +1,6 @@
 // ===================================
 // Edit Shortcut in Cherri Intent
-// v0.0.3 BUILD 2026-12-03 03:38
+// v0.0.4 BUILD 2026-12-17 17:21
 // Cherri Shortcuts' fourth real Shortcuts action: hand it a shortcut (pick one with Get My Shortcuts and Choose from List) and that shortcut turns into Cherri code and opens in the editor. Works from the shortcut file itself, so it needs no iCloud link and no internet.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -38,7 +38,7 @@ nonisolated enum EditShortcutInCherriError: Error, CustomLocalizedStringResource
 struct EditShortcutInCherriIntent: AppIntent {
     static let title: LocalizedStringResource = "Edit Shortcut in Cherri"
     static let description = IntentDescription(
-        "Opens Cherri Shortcuts with a shortcut turned into Cherri code in the editor. Choose the shortcut with Get My Shortcuts and Choose from List.",
+        "Imports an existing shortcut into Cherri, converting it into Cherri code and opening it directly in the editor. Select a shortcut using Get My Shortcuts and Choose from List.",
         categoryName: "Cherri Shortcuts"
     )
 

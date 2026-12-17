@@ -1,6 +1,6 @@
 // ===================================
 // Get Cherri AI Prompt Intent
-// v0.0.2 BUILD 2026-12-17 05:35
+// v0.0.3 BUILD 2026-12-17 17:21
 // A Shortcuts action that hands back the full "write this in Cherri" prompt for a request, so a Use Model action can write the code. The prompt lives in the app, not in the shortcut.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -16,7 +16,7 @@ import Foundation
 struct GetCherriAIPromptIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Cherri AI Prompt"
     static let description = IntentDescription(
-        "Gives you the instructions that teach an AI model to write Cherri code. Pass the result to a Use Model action to turn a plain-English request into a shortcut.",
+        "Equips an AI model with the context it needs to write Cherri code. Pair it with a natural-language request and a compatible AI model action to unlock a new level of shortcut creation.",
         categoryName: "Cherri Shortcuts"
     )
 
