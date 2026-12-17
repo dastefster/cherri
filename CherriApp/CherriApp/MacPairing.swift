@@ -1,6 +1,6 @@
 // ===================================
 // Mac Pairing
-// v0.0.3 BUILD 2026-11-21 10:15
+// v0.0.4 BUILD 2026-12-17 07:25
 // Pairing with the Cherri Helper on the user's Mac: the saved pairing, the pairing link from the Mac's QR code, and the encrypted (TLS-PSK) client that reaches the Mac by its address from the QR code, or by its Bonjour name, and asks it to sign.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -265,6 +265,8 @@ private final class Exchange {
         var head = "\(method) \(path) HTTP/1.1\r\n"
         head += "Host: cherri-helper.local\r\n"
         head += "Content-Type: application/json\r\n"
+        // Lets the Mac say which phone it is paired with. Only the model name (iPhone 17 Pro), never anything personal.
+        head += "X-Cherri-Device: \(PhoneModelName.current)\r\n"
         head += "Content-Length: \(body?.count ?? 0)\r\n"
         head += "Connection: close\r\n\r\n"
         var data = Data(head.utf8)
