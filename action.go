@@ -451,6 +451,9 @@ func typeCheck(param *parameterDefinition, argument *actionArgument) {
 			if argValueType == Float && param.validType == Integer {
 				return
 			}
+			if argValueType == Integer && param.validType == Float {
+				return
+			}
 			parserError(fmt.Sprintf("Invalid variable value %v (%s) for argument '%s' (%s).\n%s",
 				argVal,
 				argValueType,
@@ -465,6 +468,14 @@ func typeCheck(param *parameterDefinition, argument *actionArgument) {
 	case param.validType == String && argument.valueType == RawString:
 	case argValueType != param.validType:
 		if argValueType == Float && param.validType == Integer {
+			return
+		}
+		// A whole number is a fine float: setVolume(1), setBrightness(0). Shortcuts wants a real here, so convert it.
+		if argValueType == Integer && param.validType == Float {
+			if whole, isInt := argVal.(int); isInt {
+				argument.value = float64(whole)
+				argument.valueType = Float
+			}
 			return
 		}
 		if argValueType == String {
