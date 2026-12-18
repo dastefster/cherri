@@ -377,3 +377,29 @@ func TestRawActionAppIntentDescriptorRoundTrip(t *testing.T) {
 		t.Fatalf("descriptor did not survive the round trip:\n%s", again)
 	}
 }
+
+func TestWholeNumbersForFloatParameters(t *testing.T) {
+	// AI-written code leans on whole numbers for slider-style parameters: mute, full brightness, and so on.
+	for _, source := range []string{
+		"setVolume(0)\n",
+		"setVolume(1)\n",
+		"setBrightness(0)\n",
+		"setVolume(0.5)\n",
+		"const level = 1\nsetVolume(level)\n",
+		"menu \"Mode\" {\nitem \"Sleep\":\n    setVolume(0)\n    setBrightness(0)\n}\n",
+	} {
+		var result, err = Compile(source, "Whole")
+		if err != nil || !looksLikeShortcut(result) {
+			t.Fatalf("%q failed to compile: %v", source, err)
+		}
+
+		// The importer decompiles what the compiler writes, so the round trip has to survive too.
+		var code, decompErr = Decompile(result, "Whole")
+		if decompErr != nil {
+			t.Fatalf("%q failed to decompile: %v", source, decompErr)
+		}
+		if _, recompileErr := Compile(code, "Whole"); recompileErr != nil {
+			t.Fatalf("%q did not recompile after a round trip: %v\n%s", source, recompileErr, code)
+		}
+	}
+}
