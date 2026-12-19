@@ -413,4 +413,88 @@ struct CherriAppTests {
         #expect(result[0].fileName == "0.pdf")
         #expect(result[0].thumbnailName != nil)
     }
+
+    // ===================================
+    // LOG EXPORT
+    // ===================================
+
+    private var utc: TimeZone { TimeZone(identifier: "UTC")! }
+
+    // A fixed moment, so the expected text never depends on when the test runs.
+    private func exportDate() -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        return calendar.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 7, minute: 19, second: 46, nanosecond: 750_000_000))!
+    }
+
+    private func exportEntries() -> [IntentLogEntry] {
+        [
+            IntentLogEntry(
+                id: UUID(), date: exportDate(), kind: "step", message: "match", level: "error", title: "Upload",
+                deviceDetails: [DeviceDetail(label: "iOS", value: "27.2.1"), DeviceDetail(label: "Battery", value: "20%")],
+                attachments: [
+                    LogAttachment(name: "IMG_8266.jpeg", typeIdentifier: UTType.jpeg.identifier, byteCount: 61_000, stored: true, fileName: "0.jpeg", thumbnailName: nil),
+                    LogAttachment(name: "clip.mp4", typeIdentifier: UTType.mpeg4Movie.identifier, byteCount: 63_000_000, stored: false, fileName: nil, thumbnailName: nil),
+                ]
+            ),
+            IntentLogEntry(id: UUID(), date: exportDate().addingTimeInterval(2), kind: "step", message: "two\nlines", level: nil, title: nil, deviceDetails: nil, attachments: nil),
+        ]
+    }
+
+    @Test func logExportTextListsEveryPartOfALine() {
+        let text = LogExporter.text(exportEntries(), exportedAt: exportDate(), timeZone: utc)
+
+        #expect(text.hasPrefix("Shortcut Log\nExported 2026-12-19 07:19:46.750\nTimes are \(utc.identifier) (UTC+00:00)\n2 lines\n"))
+        #expect(text.contains("2026-12-19 07:19:46.750 · Error\nUpload\nmatch\n"))
+        // Name, type and size on one line, and a note on the one that wasn't kept.
+        let jpegType = UTType.jpeg.localizedDescription ?? ""
+        #expect(text.contains("\nAttachments\nIMG_8266.jpeg · \(jpegType) · \(ByteCountFormatter.string(fromByteCount: 61_000, countStyle: .file))\n"))
+        #expect(text.contains("clip.mp4 · ") && text.contains(" · not kept\n"))
+        #expect(text.contains("\nDevice Details\niOS: 27.2.1\nBattery: 20%\n"))
+        // A line without a level reads as info, and a multi-line message stays as it was.
+        #expect(text.contains("2026-12-19 07:19:48.750 · Info\ntwo\nlines\n"))
+    }
+
+    @Test func logExportJSONHasEveryFieldAndLeavesOutWhatIsMissing() throws {
+        let data = try LogExporter.json(exportEntries(), exportedAt: exportDate(), timeZone: utc)
+        let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+
+        #expect(root["count"] as? Int == 2)
+        #expect(root["timeZone"] as? String == utc.identifier)
+        #expect(root["exportedAt"] as? String == "2026-12-19T07:19:46.750Z")
+
+        let entries = try #require(root["entries"] as? [[String: Any]])
+        #expect(entries[0]["level"] as? String == "error")
+        #expect(entries[0]["title"] as? String == "Upload")
+        #expect(entries[0]["date"] as? String == "2026-12-19T07:19:46.750Z")
+        #expect((entries[0]["deviceDetails"] as? [[String: String]])?.first?["label"] == "iOS")
+
+        let attachments = try #require(entries[0]["attachments"] as? [[String: Any]])
+        #expect(attachments[0]["name"] as? String == "IMG_8266.jpeg")
+        #expect(attachments[0]["type"] as? String == UTType.jpeg.identifier)
+        #expect(attachments[0]["bytes"] as? Int == 61_000)
+        #expect(attachments[0]["kept"] as? Bool == true)
+        #expect(attachments[1]["kept"] as? Bool == false)
+
+        #expect(entries[1]["level"] as? String == "info")
+        #expect(entries[1]["title"] == nil)
+        #expect(entries[1]["attachments"] == nil)
+        #expect(entries[1]["deviceDetails"] == nil)
+    }
+
+    @Test func logExportWritesAFileNamedForTheMoment() throws {
+        let date = exportDate()
+        #expect(LogExporter.fileName(.text, at: date, timeZone: utc) == "Shortcut Log 2026-12-19 0719.txt")
+        #expect(LogExporter.fileName(.json, at: date, timeZone: utc) == "Shortcut Log 2026-12-19 0719.json")
+
+        let url = try LogExporter.write(exportEntries(), as: .text, at: date)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        #expect(url.pathExtension == "txt")
+        #expect(try String(contentsOf: url, encoding: .utf8).contains("match"))
+
+        let jsonURL = try LogExporter.write(exportEntries(), as: .json, at: date)
+        defer { try? FileManager.default.removeItem(at: jsonURL.deletingLastPathComponent()) }
+        #expect(jsonURL.pathExtension == "json")
+        #expect(jsonURL != url)
+    }
 }

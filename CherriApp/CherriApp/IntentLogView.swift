@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.20 BUILD 2026-12-19 06:45
-// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first unless the sort option says oldest first, each line a card showing its level, its time and the gap since the previous line, with a search bar (messages, titles and attachment names) and a level filter that narrow the lines, and a swipe on any card to copy, share or delete it, with a short "Copied to Clipboard" toast after a copy, a pause button that stops new lines from being logged until it is resumed, a trash menu that deletes either every line or only the lines the search and level filter are showing, and a Select mode for ticking several lines and deleting them together.
+// v0.0.21 BUILD 2026-12-19 07:45
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first unless the sort option says oldest first, each line a card showing its level, its time and the gap since the previous line, with a search bar (messages, titles and attachment names) and a level filter that narrow the lines, and a swipe on any card to copy, share or delete it, with a short "Copied to Clipboard" toast after a copy, a pause button that stops new lines from being logged until it is resumed, a trash menu that deletes either every line or only the lines the search and level filter are showing, and a Select mode for ticking several lines and deleting them together, and an Export menu that shares the lines on screen, or the ticked ones, as a plain text or JSON file.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -279,6 +279,35 @@ struct IntentLogView: View {
     }
 
     // ===================================
+    // EXPORT
+    // ===================================
+
+    // In the same order as the screen. While selecting it is only the ticked lines, otherwise whatever the search and level filter are showing, which is everything when nothing narrows it.
+    private var exportEntries: [IntentLogEntry] {
+        let shown = visibleRuns.flatMap { $0.rows.map(\.entry) }
+        return selecting ? shown.filter { selected.contains($0.id) } : shown
+    }
+
+    private var exportMenu: some View {
+        let entries = exportEntries
+        let scope = selecting ? "Selected" : (isNarrowed ? "Shown" : "All")
+        return Menu {
+            Section("Export \(scope) (\(lineCountText(entries.count)))") {
+                ShareLink(item: LogTextExport(entries: entries), preview: SharePreview("Shortcut Log.txt")) {
+                    Label("Text", systemImage: "doc.plaintext")
+                }
+                ShareLink(item: LogJSONExport(entries: entries), preview: SharePreview("Shortcut Log.json")) {
+                    Label("JSON", systemImage: "curlybraces")
+                }
+            }
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+        }
+        .accessibilityLabel("Export")
+        .disabled(entries.isEmpty)
+    }
+
+    // ===================================
     // COPY TOAST
     // ===================================
 
@@ -491,6 +520,7 @@ struct IntentLogView: View {
                     }
                     .accessibilityLabel("Select")
                     .disabled(entries.isEmpty)
+                    exportMenu
                     trashMenu
                 }
             }
@@ -499,6 +529,8 @@ struct IntentLogView: View {
                     selected = allVisibleSelected ? [] : filteredIDs
                 }
                 .disabled(filteredIDs.isEmpty)
+                Spacer()
+                exportMenu
                 Spacer()
                 Button(selectedVisibleIDs.isEmpty ? "Delete" : "Delete (\(selectedVisibleIDs.count))", role: .destructive) {
                     pendingDelete = .selected
