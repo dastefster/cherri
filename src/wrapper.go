@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper
-// v0.0.7 BUILD 2026-10-25 05:35
+// v0.0.8 BUILD 2026-12-19 11:30
 // Exposes the Cherri compiler as a library so gomobile can bind it into a Swift app.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -99,6 +99,12 @@ var baselineIncluded []string
 func resetState() {
 	resetParser()
 	included = slices.Clone(baselineIncluded)
+
+	// The compiler never puts the minimum version back, so a '#define version 16' in one run would otherwise stay in
+	// force for every later run in the app, and Shortcuts' signer rewrites some actions (Get File From Folder becomes
+	// Select File) when it sees an old client version.
+	clientVersion = versions["27"]
+	iosVersion = 27.0
 }
 
 // CompilerVersion returns the version of the Cherri compiler this library was built from.

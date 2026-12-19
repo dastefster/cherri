@@ -103,6 +103,30 @@ func TestNoStateLeakBetweenCompiles(t *testing.T) {
 	}
 }
 
+func TestMinimumVersionDoesNotLeakBetweenCompiles(t *testing.T) {
+	var line = "alert(\"hi\")\n"
+	var clientVersionOf = func(source string) string {
+		var result, err = Compile(source, "Version")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var text = string(result)
+		var at = strings.Index(text, "<key>WFWorkflowClientVersion</key><string>")
+		if at < 0 {
+			t.Fatal("no client version in the compiled shortcut")
+		}
+		return strings.SplitN(text[at+len("<key>WFWorkflowClientVersion</key><string>"):], "<", 2)[0]
+	}
+
+	var fresh = clientVersionOf(line)
+	if old := clientVersionOf("#define version 16\n" + line); old != "900" {
+		t.Fatalf("expected '#define version 16' to write 900, got %s", old)
+	}
+	if after := clientVersionOf(line); after != fresh {
+		t.Fatalf("the old minimum version leaked into the next compile: %s instead of %s", after, fresh)
+	}
+}
+
 func TestCompilerVersion(t *testing.T) {
 	if CompilerVersion() == "" {
 		t.Fatal("empty version")
