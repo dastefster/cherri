@@ -24,6 +24,9 @@ func init() {
 	// The app's LogLevel cases (raw values), registered here so the fork's changes stay out of action.go.
 	enumerations["logLevel"] = []string{"info", "success", "warning", "error"}
 
+	// The app's LogCondition raw values for Log If. The first one is "is", the Swift case is isEqual.
+	enumerations["logCondition"] = []string{"is", "isNot", "contains", "doesNotContain", "beginsWith", "endsWith", "hasAnyValue", "doesNotHaveAnyValue"}
+
 	// Read from a Shortcuts export of the Log Step action: the identifier is bundle.intent, and each parameter's key is the Swift property name (messages, level).
 	// Level, title and includeDeviceDetails are optional because the app defaults them, so shortcuts compiled before they existed behave the same.
 	actions["log"] = &actionDefinition{
@@ -64,6 +67,102 @@ func init() {
 			},
 			{
 				// Also added later. Off by default: collecting device details is only worth doing when someone asks for it.
+				name:         "includeDeviceDetails",
+				key:          "includeDeviceDetails",
+				validType:    Bool,
+				optional:     true,
+				defaultValue: false,
+			},
+		},
+	}
+
+	// The conditional logger. Keys are the Swift property names. The compare value is required here even though the app hides it for the two "any value" conditions, because it sits in the middle of the sentence: pass "" there.
+	// Then Messages come before the optional parameters, and the optional ones are ordered by how often they are wanted, since Cherri passes them by position.
+	actions["logIf"] = &actionDefinition{
+		doc: selfDoc{
+			title: "Log If",
+			description: "Logs only when a condition is met, like an If action for Cherri's developer log. Compare a value, then choose what to log when it matches and, if you like, what to log when it doesn't. A side with no messages logs nothing.\n" +
+				"\n" +
+				"• Input: The value to check.\n" +
+				"• Condition: How to compare the input: is, is not, contains, does not contain, begins with, ends with, has any value, or does not have any value.\n" +
+				"• Value: What to compare the input against. Not needed for the two \"any value\" conditions.\n" +
+				"• Case Sensitive: On by default. Turn it off to ignore uppercase and lowercase when comparing.\n" +
+				"• Messages: What to log. Several messages are joined, one per line, into a single log entry. There is one set for when the condition is met and one for when it isn't.\n" +
+				"• Level and Title: Optional for each side. Level is Info, Success, Warning, or Error, and defaults to Info. A title is shown above the message in the log and is searchable.\n" +
+				"• Include Device Details: Adds the iOS version, device, app version, network, battery, Low Power Mode, and thermal state to the entry. Off by default.",
+			category:    "thirdparty",
+			subcategory: "Cherri Shortcuts",
+		},
+		appIdentifier: cherriAppBundleIdentifier,
+		identifier:    "LogIfIntent",
+		appIntent:     cherriAppIntent("LogIfIntent"),
+		parameters: []parameterDefinition{
+			{
+				name:      "input",
+				key:       "input",
+				validType: String,
+			},
+			{
+				name:      "condition",
+				key:       "condition",
+				validType: String,
+				enum:      "logCondition",
+			},
+			{
+				name:      "comparisonValue",
+				key:       "comparisonValue",
+				validType: String,
+			},
+			{
+				// Like Log Step's messages, the app's parameter is a list and a single text compiles as a one-item list.
+				name:      "thenMessages",
+				key:       "thenMessages",
+				validType: String,
+			},
+			{
+				// Nothing here means nothing is logged when the condition fails.
+				name:      "otherwiseMessages",
+				key:       "otherwiseMessages",
+				validType: String,
+				optional:  true,
+			},
+			{
+				name:         "thenLevel",
+				key:          "thenLevel",
+				validType:    String,
+				enum:         "logLevel",
+				optional:     true,
+				defaultValue: "info",
+			},
+			{
+				name:         "otherwiseLevel",
+				key:          "otherwiseLevel",
+				validType:    String,
+				enum:         "logLevel",
+				optional:     true,
+				defaultValue: "info",
+			},
+			{
+				// On by default, like Shortcuts' own If.
+				name:         "caseSensitive",
+				key:          "caseSensitive",
+				validType:    Bool,
+				optional:     true,
+				defaultValue: true,
+			},
+			{
+				name:      "thenTitle",
+				key:       "thenTitle",
+				validType: String,
+				optional:  true,
+			},
+			{
+				name:      "otherwiseTitle",
+				key:       "otherwiseTitle",
+				validType: String,
+				optional:  true,
+			},
+			{
 				name:         "includeDeviceDetails",
 				key:          "includeDeviceDetails",
 				validType:    Bool,
