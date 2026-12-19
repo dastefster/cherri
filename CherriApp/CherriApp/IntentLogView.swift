@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.13 BUILD 2026-12-02 17:40
-// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines, and a swipe on any card to copy or share it, with a short "Copied to Clipboard" toast after a copy, and a pause button that stops new lines from being logged until it is resumed.
+// v0.0.18 BUILD 2026-12-18 21:30
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first unless the sort option says oldest first, each line a card showing its level, its time and the gap since the previous line, with a search bar and a level filter that narrow the lines, and a swipe on any card to copy, share or delete it, with a short "Copied to Clipboard" toast after a copy, a pause button that stops new lines from being logged until it is resumed, a trash menu that deletes either every line or only the lines the search and level filter are showing, and a Select mode for ticking several lines and deleting them together.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -15,7 +15,13 @@ import UIKit
 struct IntentLogView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var entries: [IntentLogEntry] = []
-    @State private var confirmingClear = false
+    // Set by the trash menu, and cleared when the confirmation closes either way.
+    @State private var pendingDelete: BulkDelete?
+    // Select mode: tapping a card ticks it instead of doing nothing, and the swipe actions step aside.
+    @State private var selecting = false
+    @State private var selected = Set<UUID>()
+    // Remembered between visits. Newest on top is what you want when checking the run you just did, oldest on top reads like a console.
+    @AppStorage("intentLogNewestFirst") private var newestFirst = true
     @State private var query = ""
     // Every level is shown until the filter menu turns some off.
     @State private var shownLevels = Set(LogLevel.allCases)
@@ -40,7 +46,7 @@ struct IntentLogView: View {
         let duration: TimeInterval
         // Lines in the run before any search narrowed it, so the header can say "2 of 4".
         let total: Int
-        // Newest first, like the runs themselves.
+        // In the same direction as the runs themselves.
         let rows: [Row]
     }
 
@@ -48,7 +54,7 @@ struct IntentLogView: View {
     // RUNS AND SEARCH
     // ===================================
 
-    // Runs newest first, and lines newest first inside each run.
+    // Runs and the lines inside them both follow the sort option, so the whole screen reads in one direction.
     private var runs: [Run] {
         var grouped: [[IntentLogEntry]] = []
         for entry in entries {
@@ -59,12 +65,18 @@ struct IntentLogView: View {
             }
         }
 
-        return grouped.reversed().compactMap { lines in
+        // Built oldest first, since that is the order the gaps are measured in, then turned around if the newest should be on top.
+        let built: [Run] = grouped.compactMap { lines in
             guard let first = lines.first, let last = lines.last else { return nil }
             let rows = lines.enumerated().map { index, entry in
                 Row(entry: entry, gap: index > 0 ? entry.date.timeIntervalSince(lines[index - 1].date) : nil)
             }
-            return Run(id: first.id, start: first.date, duration: last.date.timeIntervalSince(first.date), total: rows.count, rows: rows.reversed())
+            return Run(id: first.id, start: first.date, duration: last.date.timeIntervalSince(first.date), total: rows.count, rows: rows)
+        }
+        guard newestFirst else { return built }
+
+        return built.reversed().map { run in
+            Run(id: run.id, start: run.start, duration: run.duration, total: run.total, rows: run.rows.reversed())
         }
     }
 
@@ -126,6 +138,141 @@ struct IntentLogView: View {
         .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.top, 4)
+    }
+
+    // ===================================
+    // DELETE
+    // ===================================
+
+    // Removes lines from the file and from the list in one go. Runs are worked out from the lines' times, so taking a line out of the middle of a run can split it in two if its neighbours were more than the run gap apart.
+    private func delete(_ ids: Set<UUID>) {
+        IntentLogStore.delete(ids: ids)
+        selected.subtract(ids)
+        withAnimation { entries.removeAll { ids.contains($0.id) } }
+    }
+
+    // ===================================
+    // BULK DELETE
+    // ===================================
+
+    private enum BulkDelete {
+        case all
+        case filtered
+        case selected
+    }
+
+    // Whatever the search and level filter are showing right now, which is not the same as the whole log.
+    private var filteredIDs: Set<UUID> {
+        Set(visibleRuns.flatMap { $0.rows.map(\.entry.id) })
+    }
+
+    private var isNarrowed: Bool {
+        isFiltering || !trimmedQuery.isEmpty
+    }
+
+    // One flag per dialog: the selection's confirmation is tied to its button, every other kind to the screen.
+    private func pendingBinding(selected isSelectedKind: Bool) -> Binding<Bool> {
+        Binding(
+            get: {
+                guard let kind = pendingDelete else { return false }
+                return (kind == .selected) == isSelectedKind
+            },
+            set: { shown in
+                if !shown, let kind = pendingDelete, (kind == .selected) == isSelectedKind {
+                    pendingDelete = nil
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var dialogActions: some View {
+        Button(dialogButton, role: .destructive) {
+            if let kind = pendingDelete { confirmDelete(kind) }
+        }
+        Button("Cancel", role: .cancel) {}
+    }
+
+    private func lineCountText(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "line" : "lines")"
+    }
+
+    private var dialogTitle: String {
+        switch pendingDelete {
+        case .filtered: "Delete \(lineCountText(filteredIDs.count)) shown?"
+        case .selected: "Delete \(lineCountText(selectedVisibleIDs.count))?"
+        default: "Clear the log?"
+        }
+    }
+
+    private var dialogButton: String {
+        switch pendingDelete {
+        case .filtered: "Delete Filtered"
+        case .selected: "Delete Selected"
+        default: "Clear Log"
+        }
+    }
+
+    private var dialogMessage: String {
+        switch pendingDelete {
+        case .filtered: "This deletes only the lines the search and filter are showing. It can't be undone."
+        case .selected: "This deletes the lines you ticked. It can't be undone."
+        default: "This deletes every logged line. It can't be undone."
+        }
+    }
+
+    private func confirmDelete(_ kind: BulkDelete) {
+        switch kind {
+        case .all:
+            IntentLogStore.clear()
+            withAnimation { entries = [] }
+            setSelecting(false)
+        case .filtered:
+            delete(filteredIDs)
+        case .selected:
+            delete(selectedVisibleIDs)
+            setSelecting(false)
+        }
+    }
+
+    // Only ticked lines that are still on screen count, so narrowing the filter after ticking can't delete a line you can't see.
+    private var selectedVisibleIDs: Set<UUID> {
+        selected.intersection(filteredIDs)
+    }
+
+    private var allVisibleSelected: Bool {
+        !filteredIDs.isEmpty && filteredIDs.isSubset(of: selected)
+    }
+
+    private func setSelecting(_ on: Bool) {
+        selecting = on
+        selected = []
+    }
+
+    private func toggleSelected(_ id: UUID) {
+        if selected.contains(id) {
+            selected.remove(id)
+        } else {
+            selected.insert(id)
+        }
+    }
+
+    private var trashMenu: some View {
+        Menu {
+            // Only means something while a search or level filter is narrowing the list, otherwise it would be Delete All twice.
+            Button(role: .destructive) { pendingDelete = .filtered } label: {
+                Label("Delete Filtered (\(filteredIDs.count))", systemImage: "line.3.horizontal.decrease.circle")
+            }
+            .disabled(!isNarrowed || filteredIDs.isEmpty)
+
+            Button(role: .destructive) { pendingDelete = .all } label: {
+                Label("Delete All (\(entries.count))", systemImage: "trash")
+            }
+        } label: {
+            Image(systemName: "trash")
+        }
+        .accessibilityLabel("Delete")
+        .disabled(entries.isEmpty)
     }
 
     // ===================================
@@ -194,6 +341,15 @@ struct IntentLogView: View {
                 }
             }
             Divider()
+            // Lives here because the toolbar is already full. It doesn't count as a filter, so the icon doesn't fill for it.
+            Section("Sort") {
+                Picker("Sort", selection: $newestFirst) {
+                    Label("Newest First", systemImage: "arrow.down").tag(true)
+                    Label("Oldest First", systemImage: "arrow.up").tag(false)
+                }
+                .pickerStyle(.inline)
+            }
+            Divider()
             Button("Show All Levels") {
                 shownLevels = Set(LogLevel.allCases)
             }
@@ -219,23 +375,51 @@ struct IntentLogView: View {
             ForEach(visibleRuns) { run in
                 Section {
                     ForEach(run.rows, id: \.entry.id) { row in
-                        LogCard(entry: row.entry, gap: row.gap)
+                        HStack(alignment: .top, spacing: 10) {
+                            if selecting {
+                                Image(systemName: selected.contains(row.entry.id) ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(selected.contains(row.entry.id) ? Color.accentColor : .secondary)
+                                    .padding(.top, 2)
+                                    .accessibilityHidden(true)
+                            }
+                            LogCard(entry: row.entry, gap: row.gap)
+                                // The message is a selectable text view that would swallow the tap, so a clear layer goes over the whole card.
+                                .overlay {
+                                    if selecting {
+                                        Color.clear
+                                            .contentShape(Rectangle())
+                                            .onTapGesture { toggleSelected(row.entry.id) }
+                                            .accessibilityAddTraits(selected.contains(row.entry.id) ? [.isButton, .isSelected] : .isButton)
+                                            .accessibilityLabel("\(row.entry.logLevel.title) line")
+                                    }
+                                }
+                        }
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                             // A long press belongs to the text view's own selection, so the card's actions live on the swipe.
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button {
-                                    copy(row.entry.message)
-                                } label: {
-                                    Label("Copy", systemImage: "doc.on.doc")
-                                }
-                                .tint(.blue)
+                                if !selecting {
+                                    // First, so it sits at the screen edge like Delete does in Mail. No full swipe, so a delete always takes a deliberate tap.
+                                    Button(role: .destructive) {
+                                        delete([row.entry.id])
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
 
-                                ShareLink(item: row.entry.shareText) {
-                                    Label("Share", systemImage: "square.and.arrow.up")
+                                    Button {
+                                        copy(row.entry.message)
+                                    } label: {
+                                        Label("Copy", systemImage: "doc.on.doc")
+                                    }
+                                    .tint(.blue)
+
+                                    ShareLink(item: row.entry.shareText) {
+                                        Label("Share", systemImage: "square.and.arrow.up")
+                                    }
+                                    .tint(.indigo)
                                 }
-                                .tint(.indigo)
                             }
                     }
                 } header: {
@@ -247,6 +431,8 @@ struct IntentLogView: View {
             }
         }
         .listStyle(.plain)
+        // Oldest first puts the latest lines at the bottom, so the list opens there.
+        .defaultScrollAnchor(newestFirst ? .top : .bottom)
         .overlay {
             if entries.isEmpty {
                 ContentUnavailableView(
@@ -283,29 +469,60 @@ struct IntentLogView: View {
             }
         }
         .searchable(text: $query, prompt: "Search the log")
-        .navigationTitle("Shortcut Log")
+        .navigationTitle(selecting ? "\(selectedVisibleIDs.count) Selected" : "Shortcut Log")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { togglePaused() } label: {
-                    Image(systemName: paused ? "play.circle" : "pause.circle")
+                if selecting {
+                    filterMenu
+                    Button("Done") { setSelecting(false) }
+                        .fontWeight(.semibold)
+                } else {
+                    Button { togglePaused() } label: {
+                        Image(systemName: paused ? "play.circle" : "pause.circle")
+                    }
+                    .accessibilityLabel(paused ? "Resume Logging" : "Pause Logging")
+                    filterMenu
+                    Button { setSelecting(true) } label: {
+                        Image(systemName: "checkmark.circle")
+                    }
+                    .accessibilityLabel("Select")
+                    .disabled(entries.isEmpty)
+                    trashMenu
                 }
-                .accessibilityLabel(paused ? "Resume Logging" : "Pause Logging")
-                filterMenu
-                Button(role: .destructive) { confirmingClear = true } label: {
-                    Image(systemName: "trash")
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button(allVisibleSelected ? "Deselect All" : "Select All") {
+                    selected = allVisibleSelected ? [] : filteredIDs
                 }
-                .disabled(entries.isEmpty)
+                .disabled(filteredIDs.isEmpty)
+                Spacer()
+                Button(selectedVisibleIDs.isEmpty ? "Delete" : "Delete (\(selectedVisibleIDs.count))", role: .destructive) {
+                    pendingDelete = .selected
+                }
+                .disabled(selectedVisibleIDs.isEmpty)
+                // On the button itself, so the confirmation opens right above it instead of at the top of the screen.
+                .confirmationDialog(
+                    dialogTitle,
+                    isPresented: pendingBinding(selected: true),
+                    titleVisibility: .visible
+                ) {
+                    dialogActions
+                } message: {
+                    Text(dialogMessage)
+                }
             }
         }
-        .confirmationDialog("Clear the log?", isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("Clear Log", role: .destructive) {
-                IntentLogStore.clear()
-                entries = []
-            }
-            Button("Cancel", role: .cancel) {}
+        .toolbar(selecting ? .visible : .hidden, for: .bottomBar)
+        // The trash menu's two confirmations hang off the screen, so they open up by the trash icon. Delete Selected has its own on its button at the bottom.
+        .confirmationDialog(
+            dialogTitle,
+            isPresented: pendingBinding(selected: false),
+            titleVisibility: .visible
+        ) {
+            dialogActions
         } message: {
-            Text("This deletes every logged line. It can't be undone.")
+            Text(dialogMessage)
         }
         .refreshable { entries = IntentLogStore.read() }
         .onAppear {

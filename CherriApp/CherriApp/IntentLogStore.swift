@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log Store
-// v0.0.3 BUILD 2026-12-02 17:40
-// Append-only log in the shared App Group that Cherri Shortcuts' own Shortcuts actions write to (one JSON line per step), and the in-app log list reads. Each step is written the moment it runs, so a crash in the shortcut still leaves everything logged so far. Logging can be paused, which makes every write a no-op until it is resumed.
+// v0.0.4 BUILD 2026-12-18 19:50
+// Append-only log in the shared App Group that Cherri Shortcuts' own Shortcuts actions write to (one JSON line per step), and the in-app log list reads. Each step is written the moment it runs, so a crash in the shortcut still leaves everything logged so far. Logging can be paused, which makes every write a no-op until it is resumed. Lines can be deleted one at a time or in groups by id.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -132,6 +132,33 @@ nonisolated enum IntentLogStore {
         return data
             .split(separator: 0x0A, omittingEmptySubsequences: true)
             .compactMap { try? decoder.decode(IntentLogEntry.self, from: Data($0)) }
+    }
+
+    // ===================================
+    // DELETE
+    // ===================================
+
+    // Rewrites the file without the given lines. A line cut off by a crash can't be decoded, so it is kept as it was (read() skips it anyway).
+    static func delete(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard let url = fileURL, let data = try? Data(contentsOf: url) else { return }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+
+        var kept = Data()
+        for line in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
+            if let entry = try? decoder.decode(IntentLogEntry.self, from: Data(line)), ids.contains(entry.id) {
+                continue
+            }
+            kept.append(contentsOf: line)
+            kept.append(0x0A)
+        }
+        try? kept.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     // ===================================
