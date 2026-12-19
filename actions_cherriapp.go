@@ -97,6 +97,7 @@ func init() {
 				"• Case Sensitive: On by default. Turn it off to ignore uppercase and lowercase when comparing.\n" +
 				"• Messages: What to log. Several messages are joined, one per line, into a single log entry. There is one set for when the condition is met and one for when it isn't.\n" +
 				"• Level and Title: Optional for each side. Level is Info, Success, Warning, or Error, and defaults to Info. A title is shown above the message in the log and is searchable.\n" +
+				"• Attachments: Files or images to keep with the entry, whichever side logs. Images show as thumbnails, and any file can be opened from the log. Each file can be up to 25 MB, and the log keeps up to 150 MB of attachments in total, removing the oldest first.\n" +
 				"• Include Device Details: Adds the iOS version, device, app version, network, battery, Low Power Mode, and thermal state to the entry. Off by default.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
@@ -176,6 +177,13 @@ func init() {
 				validType:    Bool,
 				optional:     true,
 				defaultValue: false,
+			},
+			{
+				// Last because Cherri passes arguments by position, so anything added after the older parameters keeps every saved shortcut compiling. One list for both sides: the files describe the moment being logged, not the branch.
+				name:      "attachments",
+				key:       "attachments",
+				validType: Variable,
+				optional:  true,
 			},
 		},
 	}
