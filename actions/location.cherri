@@ -55,6 +55,87 @@ action getMapsLink(variable location: 'WFInput')
 // [Doc]: [Maps] Get Halfway Point: Get the halfway point between two locations.
 action getHalfwayPoint(variable firstLocation: 'WFGetHalfwayPointFirstLocation', variable secondLocation: 'WFGetHalfwayPointSecondLocation')
 
+enum distanceMode {
+	'Direct',
+	'Driving',
+	'Walking',
+	'Biking',
+}
+
+enum routeMode {
+	'Driving',
+	'Walking',
+	'Transit',
+	'Biking',
+}
+
+enum distanceUnit {
+	'Miles',
+	'Kilometers',
+}
+
+enum distanceAccuracy {
+	'Best',
+	'NearestTenMeters',
+	'HundredMeters',
+	'Kilometer',
+	'ThreeKilometers',
+}
+
+// [Doc]: [Maps] Get Distance: Get the distance from a start location to a destination. The start is the current location when left out.
+action 'getdistance' getDistance(
+	variable destination: 'WFGetDistanceDestination',
+	variable ?start: 'WFGetDirectionsCustomLocation',
+	distanceMode ?mode: 'WFGetDirectionsActionMode',
+	distanceUnit ?unit: 'WFDistanceUnit',
+	distanceAccuracy ?accuracy: 'Accuracy',
+	bool ?avoidTolls: 'WFAvoidTolls',
+	bool ?avoidHighways: 'WFAvoidHighways'
+)
+
+// [Doc]: [Maps] Get Travel Time: Get the travel time from a start location to a destination. The start is the current location when left out.
+action 'gettraveltime' getTravelTime(
+	variable destination: 'WFDestination',
+	variable ?start: 'WFGetDirectionsCustomLocation',
+	routeMode ?mode: 'WFGetDirectionsActionMode',
+	bool ?avoidTolls: 'WFAvoidTolls',
+	bool ?avoidHighways: 'WFAvoidHighways'
+)
+
+enum searchSortOrder {
+	'Relevance',
+	'Distance',
+}
+
+enum searchRadiusUnit {
+	'mi',
+	'km',
+	'm',
+	'ft',
+	'yd',
+	'in',
+}
+
+// [Doc]: [Maps] Search Local Businesses: Search for businesses near a location. The location is the current location when left out.
+action 'searchlocalbusinesses' searchLocalBusinesses(
+	text query: 'WFSearchQuery',
+	variable ?location: 'WFInput',
+	searchSortOrder ?sortBy: 'WFSearchSortOrder',
+	#searchRadiusUnit ?radius: 'WFSearchRadius'
+)
+
+enum directionsApp {
+	'Maps',
+}
+
+// [Doc]: [Maps] Open Directions: Open directions to a destination in Apple Maps. The start is the current location when left out.
+action 'getdirections' openDirections(
+	variable destination: 'WFDestination',
+	variable ?start: 'WFLocation',
+	routeMode ?mode: 'WFGetDirectionsActionMode',
+	directionsApp ?app: 'WFGetDirectionsActionApp'
+)
+
 // [Doc]: [Weather] Get Current Weather: Get the current weather for a location.
 action 'weather.currentconditions' getCurrentWeather(text ?location: 'WFWeatherCustomLocation' = "Current Location")
 
