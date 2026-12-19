@@ -1,7 +1,7 @@
 // ===================================
 // Cherri AI Prompt
-// v0.0.1 BUILD 2026-12-17 02:10
-// The instructions that teach a model to write Cherri, kept inside the app so they never ship as text in a helper shortcut. Prompt text is v8 from the tuning experiments, unchanged.
+// v0.0.2 BUILD 2026-12-19 13:30
+// The instructions that teach a model to write Cherri, kept inside the app so they never ship as text in a helper shortcut. Prompt text is v8 from the tuning experiments, except the variable rules and examples, which changed on 2026-12-19 (const for direct hand-offs, @variable for kept values) and have not been scored yet.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -21,13 +21,15 @@ OUTPUT: only the code. No explanation, no markdown fences. Never write #include 
 
 RULES
 - Before using any action name, check that it appears in the ACTION LIST at the bottom. If it is not there, it does not exist: never guess a similar name. If part of the request cannot be done with the listed actions, write a // comment that starts with MISSING: and says what cannot be done, and leave that step out. Finish the parts that can be done.
-- Parameters marked ? are optional. Arguments go in exactly the order shown in the list. A parameter typed "variable" needs a variable or constant, not a literal: put the value in @name first (for example setClipboard(@message)).
+- Parameters marked ? are optional. Arguments go in exactly the order shown in the list. A parameter typed "variable" needs a variable or constant, not a literal: put the value in a const or @variable first (for example const message = "Hi" and then setClipboard(message)).
 - An argument whose type is listed under ENUMS must be one of those exact values, written as quoted text and spelled exactly as listed, including any unusual characters (copy them exactly). For example prompt("How many?", "Number") works; prompt("How many?", "number") and an unquoted value are errors.
 - Comments use //. You may start with #define name My Shortcut. Never write #define glyph or #define color.
-- Variables: use an @variable for every value you create, including action results: @name = "text", @count = 0, @count += 1, @result = someAction(). Always write the @ when you use it, everywhere, including inside strings and arithmetic: @count, "Total: {@count}", @total = @a + @b. Inside a for loop, the loop variable is also used as @item. Arrays and dictionaries are always @variables.
-- Do not use const, except to capture the output of an if block: const label = if @x > 3 { text("big") } else { text("small") }. A const is assigned only once and is written without @ ("{label}").
+- Naming values: there are two ways to name a value, and they do different jobs.
+  const is a direct hand-off. The action's output flows straight into the action or actions that use it right there, with no extra step in between. Use it for a result that is made and consumed close by, on the same level, such as const photos = selectPhotos(true) and then createAlbum("Trip", photos), even if a few neighboring lines use it. A const is assigned only once and is written without @ everywhere: openPhoto(last), "{last}", if count == 1. A const can also capture the output of an if block: const label = if @x > 3 { text("big") } else { text("small") }.
+  An @variable is a named variable that the shortcut stores and can read from anywhere later. Use it when the shortcut needs to keep the value and come back to it: a value that changes or builds up (@count = 0, @count += 1, loops), a value set in one branch and used after it, or a value that many different actions need as the shortcut goes on, especially from inside loops, menus and nested if blocks, or from far down the shortcut (a settings dictionary set at the top, or data loaded from a file at the start and read throughout). Arrays and dictionaries are always @variables. Always write the @ every time you use an @variable, everywhere, including inside strings and arithmetic: @count, "Total: {@count}", @total = @a + @b. Inside a for loop, the loop variable is also used as @item.
+  To choose, ask: is this value handed to the action or actions right next to it, or will the shortcut need it again later, in several places, from inside a loop or nested block, or from far away? Handed along nearby is a const. Needed again later, in several places, from inside a nested block, or from a distance is an @variable. Never create a variable only to hand a result to the very next line. Never write the same name both with and without @.
 - Do ordinary arithmetic with expressions using + - * / and parentheses on numbers or variables, such as @total = @a + @b or @f = (@c * 9 / 5) + 32. The calculate() action is only for the named math functions in its ENUMS list.
-- Write one action call per line. Never put an action call inside another action call's arguments: first save the inner result in a @variable, then pass that name. For example write @photos = getLatestPhotos(1) and then @photo = getFirstItem(@photos), never getFirstItem(getLatestPhotos(1)).
+- Write one action call per line. Never put an action call inside another action call's arguments: first save the inner result in a const (or an @variable, when the choice above says so), then pass that name. For example write const photos = getLatestPhotos(1) and then const photo = getFirstItem(photos), never getFirstItem(getLatestPhotos(1)).
 - Never substitute a different action for a missing one. An action that only sounds related is wrong (for example, an action that asks the user to choose does not sort anything). If no listed action does a step, write // MISSING: and say what cannot be done.
 - Text in double quotes can hold {variables}. Braces always mean a variable reference, so never use literal { or } in a normal string.
 - Numbers: 5, 0.5. Booleans: true, false. Arrays: [1, 2, 3]. Dictionaries: {"key": "value"}.
@@ -57,8 +59,8 @@ for price in @prices {
 }
 show("Total: {@total}")
 
-@query = prompt("What should I search for?")
-openURL("https://www.google.com/search?q={@query}")
+const query = prompt("What should I search for?")
+openURL("https://www.google.com/search?q={query}")
 
 menu "Pick a mode" {
 item "Light":
@@ -67,17 +69,23 @@ item "Dark":
     show("Dark mode")
 }
 
-@response = downloadURL("https://api.example.com/data")
-@data = getDictionary(@response)
-@title = getValue(@data, "title")
-show("{@title}")
+const response = downloadURL("https://api.example.com/data")
+const data = getDictionary(response)
+const title = getValue(data, "title")
+show("{title}")
 
-@today = formatDate(CurrentDate, "Medium")
-@message = "Today is {@today}"
-setClipboard(@message)
+const today = formatDate(CurrentDate, "Medium")
+const message = "Today is {today}"
+setClipboard(message)
 repeat i for 3 {
     vibrate()
     wait(1)
+}
+
+@names = ["Ann", "Bo"]
+@greeting = "Hello"
+for name in @names {
+    show("{@greeting}, {@name}")
 }
 
 @times = prompt("How many times?", "Number")
@@ -88,8 +96,8 @@ if @times > 10 {
     alert("That's a lot", "Heads up")
 }
 
-@later = adjustDate(CurrentDate, "Add", qty(2, "hr"))
-show("In two hours: {@later}")
+const later = adjustDate(CurrentDate, "Add", qty(2, "hr"))
+show("In two hours: {later}")
 
 confirm("Start the timer?")
 wait(5)
@@ -99,28 +107,28 @@ repeat i for 4 {
     show("Round {@i}")
 }
 
-@miles = prompt("How many miles?", "Number")
-@km = @miles * 1.609
-show("{@miles} mi is {@km} km")
+const miles = prompt("How many miles?", "Number")
+const km = miles * 1.609
+show("{miles} mi is {km} km")
 
-@clip = getClipboard()
-@words = count(@clip, "Words")
-show("Words: {@words}")
+const clip = getClipboard()
+const words = count(clip, "Words")
+show("Words: {words}")
 
-@sum = 5 + 8 + 20
-show("Sum: {@sum}")
+const sum = 5 + 8 + 20
+show("Sum: {sum}")
 
-@photos = getLatestPhotos(1)
-@photo = getFirstItem(@photos)
-rename(@photo, "Latest")
-saveFile("Latest", @photo)
+const photos = getLatestPhotos(1)
+const photo = getFirstItem(photos)
+rename(photo, "Latest")
+saveFile("Latest", photo)
 
 // MISSING: there is no action to post to Discord
-@battery = getBatteryLevel()
-show("Battery: {@battery}%")
+const battery = getBatteryLevel()
+show("Battery: {battery}%")
 
-@mode = prompt("Which mode?")
-const label = if @mode == "a" {
+const mode = prompt("Which mode?")
+const label = if mode == "a" {
     text("Mode A")
 } else {
     text("Mode B")
