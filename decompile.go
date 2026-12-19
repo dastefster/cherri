@@ -923,9 +923,17 @@ func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
 		code.WriteString(decompValue(choice))
 	} else if condition["WFNumberValue"] != nil && condition["WFNumberValue"] != "" {
 		if reflect.TypeOf(condition["WFNumberValue"]).Kind() == reflect.String {
-			var numberValue, convErr = strconv.Atoi(condition["WFNumberValue"].(string))
-			handle(convErr)
-			code.WriteString(decompValue(numberValue))
+			// Shortcuts stores a typed number as text, and it can have a decimal part ("0.1") or use a comma ("0,1").
+			var numberText = strings.Replace(condition["WFNumberValue"].(string), ",", ".", 1)
+			if strings.Contains(numberText, ".") {
+				var floatValue, floatErr = strconv.ParseFloat(numberText, 64)
+				handle(floatErr)
+				code.WriteString(decompValue(floatValue))
+			} else {
+				var numberValue, convErr = strconv.Atoi(numberText)
+				handle(convErr)
+				code.WriteString(decompValue(numberValue))
+			}
 		} else {
 			code.WriteString(decompValue(condition["WFNumberValue"]))
 		}
