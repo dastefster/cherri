@@ -155,6 +155,26 @@ func TestNestedLoopsAreNumberedByDepth(t *testing.T) {
 	}
 }
 
+func TestDecompileNumberConditionWithADecimal(t *testing.T) {
+	var compiled, err = Compile("@x = 5\nif @x < 5 {\n    alert(\"a\")\n}\n", "Decimal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Shortcuts stores a typed number in a condition as text, and it can have a decimal part.
+	var text = strings.Replace(string(compiled), "<key>WFNumberValue</key><integer>5</integer>", "<key>WFNumberValue</key><string>0.1</string>", 1)
+	if text == string(compiled) {
+		t.Fatal("the compiled shortcut did not have the number condition this test rewrites")
+	}
+
+	var code, decompileErr = Decompile([]byte(text), "Decimal")
+	if decompileErr != nil {
+		t.Fatalf("a decimal number in a condition should decompile: %v", decompileErr)
+	}
+	if !strings.Contains(code, "< 0.1") {
+		t.Errorf("expected the condition to read '< 0.1', got:\n%s", code)
+	}
+}
+
 func TestCompilerVersion(t *testing.T) {
 	if CompilerVersion() == "" {
 		t.Fatal("empty version")
