@@ -1,7 +1,7 @@
 // ===================================
 // Log Card View
-// v0.0.2 BUILD 2026-12-02 17:20
-// One line of the Shortcut Log: a header with the level, the gap and the time, and the message in its own card, folded to a few lines until you ask for the rest.
+// v0.0.3 BUILD 2026-12-18 21:45
+// One line of the Shortcut Log: a header with the level, the gap and the time, and the message in its own card, under the line's title if it has one, folded to a few lines until you ask for the rest, with a collapsible Device Details section when the line carries them.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -15,7 +15,13 @@ extension IntentLogEntry {
     // What Share sends: when and at what level, then the message. Copy sends the message alone, since that's usually what gets pasted.
     var shareText: String {
         let when = date.formatted(.dateTime.month(.abbreviated).day().hour().minute().second())
-        return "\(when) · \(logLevel.title)\n\(message)"
+        var text = "\(when) · \(logLevel.title)"
+        if let title, !title.isEmpty { text += "\n\(title)" }
+        text += "\n\(message)"
+        if let deviceDetails, !deviceDetails.isEmpty {
+            text += "\n\nDevice Details\n" + deviceDetails.map { "\($0.label): \($0.value)" }.joined(separator: "\n")
+        }
+        return text
     }
 }
 
@@ -50,6 +56,7 @@ struct LogCard: View {
 
     @State private var expanded = false
     @State private var lineCount = 0
+    @State private var showingDetails = false
 
     private var isFoldable: Bool {
         lineCount > Self.foldedLines
@@ -77,6 +84,12 @@ struct LogCard: View {
             .font(.caption.monospacedDigit())
 
             VStack(alignment: .leading, spacing: 10) {
+                if let title = entry.title, !title.isEmpty {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 LogMessageText(
                     text: entry.message,
                     lineLimit: expanded ? nil : Self.foldedLines,
@@ -93,6 +106,25 @@ struct LogCard: View {
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderless)
+                }
+
+                if let details = entry.deviceDetails, !details.isEmpty {
+                    DisclosureGroup("Device Details", isExpanded: $showingDetails) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(details, id: \.label) { detail in
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(detail.label)
+                                        .foregroundStyle(.secondary)
+                                    Spacer(minLength: 8)
+                                    Text(detail.value)
+                                        .multilineTextAlignment(.trailing)
+                                }
+                                .font(.caption.monospacedDigit())
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
+                    .font(.caption.weight(.semibold))
                 }
             }
             .padding(12)

@@ -1,6 +1,6 @@
 // ===================================
 // Intent Log Store
-// v0.0.4 BUILD 2026-12-18 19:50
+// v0.0.5 BUILD 2026-12-18 21:45
 // Append-only log in the shared App Group that Cherri Shortcuts' own Shortcuts actions write to (one JSON line per step), and the in-app log list reads. Each step is written the moment it runs, so a crash in the shortcut still leaves everything logged so far. Logging can be paused, which makes every write a no-op until it is resumed. Lines can be deleted one at a time or in groups by id.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -19,6 +19,9 @@ nonisolated struct IntentLogEntry: Codable, Identifiable, Hashable, Sendable {
     let message: String
     // Optional because every line written before levels existed has none. Kept as the raw string so a level a future version adds can't make an older build drop the whole line.
     let level: String?
+    // Both optional for the same reason: lines written before they existed have neither, and still read fine.
+    let title: String?
+    let deviceDetails: [DeviceDetail]?
 
     // Lines without a level, or with one this build doesn't know, read as info.
     var logLevel: LogLevel {
@@ -64,7 +67,13 @@ nonisolated enum IntentLogStore {
     // WRITE
     // ===================================
 
-    static func append(kind: String, message: String, level: LogLevel = .info) {
+    static func append(
+        kind: String,
+        message: String,
+        level: LogLevel = .info,
+        title: String? = nil,
+        deviceDetails: [DeviceDetail]? = nil
+    ) {
         // Checked here, not in each action, so every action that logs obeys it and none can forget to.
         guard !isPaused else { return }
 
@@ -75,7 +84,15 @@ nonisolated enum IntentLogStore {
 
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
-        let entry = IntentLogEntry(id: UUID(), date: Date(), kind: kind, message: message, level: level.rawValue)
+        let entry = IntentLogEntry(
+            id: UUID(),
+            date: Date(),
+            kind: kind,
+            message: message,
+            level: level.rawValue,
+            title: title,
+            deviceDetails: deviceDetails
+        )
         guard var line = try? encoder.encode(entry) else { return }
         line.append(0x0A)
 

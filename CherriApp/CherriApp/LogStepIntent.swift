@@ -1,7 +1,7 @@
 // ===================================
 // Log Step Intent
-// v0.0.6 BUILD 2026-12-17 17:55
-// Cherri Shortcuts' first own Shortcuts action: Log Step adds one line, made of one or more messages and an optional level, to the in-app log without opening the app.
+// v0.0.8 BUILD 2026-12-18 22:15
+// Cherri Shortcuts' first own Shortcuts action: Log Step adds one line, made of one or more messages, an optional level and title, and optionally the device's details, to the in-app log without opening the app.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -11,11 +11,18 @@ import AppIntents
 // LOG STEP
 // ===================================
 
-// The type name and the parameter keys ("messages", "level") are saved inside every shortcut that uses this action, so none of them change once this ships. "level" is optional with a default, so shortcuts saved before it existed keep working untouched.
+// The type name and the parameter keys ("messages", "level", "title", "includeDeviceDetails") are saved inside every shortcut that uses this action, so none of them change once this ships. "level", "title" and "includeDeviceDetails" are optional, so shortcuts saved before they existed keep working untouched.
 struct LogStepIntent: AppIntent {
     static let title: LocalizedStringResource = "Log Step"
     static let description = IntentDescription(
-        "Records shortcut data in Cherri's developer log, with timestamps and selectable Info, Success, Warning, or Error levels. Log text, JSON, and other data to inspect execution and troubleshoot your shortcuts.",
+        """
+        Records shortcut data in Cherri's developer log, with timestamps and selectable Info, Success, Warning, or Error levels. Log text, JSON, and other data to inspect execution and troubleshoot your shortcuts.
+
+        • Messages: What to log. Several messages are joined, one per line, into a single log entry.
+        • Level: Info, Success, Warning, or Error. Defaults to Info.
+        • Title: An optional heading shown above the message in the log. Titles are searchable.
+        • Include Device Details: Adds the iOS version, device, app version, network, battery, Low Power Mode, and thermal state to the entry. Off by default.
+        """,
         categoryName: "Cherri Shortcuts"
     )
 
@@ -29,17 +36,34 @@ struct LogStepIntent: AppIntent {
     @Parameter(title: "Level", default: .info)
     var level: LogLevel
 
-    // Level sits in the optional section so the action still reads as a one-liner until someone wants it.
+    @Parameter(title: "Title")
+    var title: String?
+
+    @Parameter(title: "Include Device Details", default: false)
+    var includeDeviceDetails: Bool
+
+    // Everything past the messages sits in the optional section so the action still reads as a one-liner until someone wants more.
     static var parameterSummary: some ParameterSummary {
         Summary("Log \(\.$messages)") {
             \.$level
+            \.$title
+            \.$includeDeviceDetails
         }
     }
 
     func perform() async throws -> some IntentResult {
         // One run of the action is one log line, so several messages become several lines inside it.
         let message = messages.joined(separator: "\n")
-        IntentLogStore.append(kind: "step", message: message, level: level)
+        let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Skipped while logging is paused, since the line would be dropped anyway.
+        let details = includeDeviceDetails && !IntentLogStore.isPaused ? await DeviceDetails.collect() : nil
+        IntentLogStore.append(
+            kind: "step",
+            message: message,
+            level: level,
+            title: cleanTitle?.isEmpty == false ? cleanTitle : nil,
+            deviceDetails: details
+        )
         return .result()
     }
 }

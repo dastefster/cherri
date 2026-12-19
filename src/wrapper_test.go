@@ -403,3 +403,35 @@ func TestWholeNumbersForFloatParameters(t *testing.T) {
 		}
 	}
 }
+
+func TestLogStepTitleAndDeviceDetails(t *testing.T) {
+	// Title and Include Device Details came after Log Step shipped, so every older form has to keep compiling too.
+	for _, source := range []string{
+		"log(\"plain\")\n",
+		"log(\"with a level\", \"warning\")\n",
+		"log(\"with a title\", \"info\", \"Step 3\")\n",
+		"log(\"with details\", \"error\", \"Step 3\", true)\n",
+		"log(\"details off\", \"info\", \"Step 3\", false)\n",
+	} {
+		var result, err = Compile(source, "LogStep")
+		if err != nil || !looksLikeShortcut(result) {
+			t.Fatalf("%q failed to compile: %v", source, err)
+		}
+
+		var code, decompErr = Decompile(result, "LogStep")
+		if decompErr != nil {
+			t.Fatalf("%q failed to decompile: %v", source, decompErr)
+		}
+		if _, recompileErr := Compile(code, "LogStep"); recompileErr != nil {
+			t.Fatalf("%q did not recompile after a round trip: %v\n%s", source, recompileErr, code)
+		}
+	}
+
+	// The new keys must reach the shortcut under the names the app's intent reads.
+	var result, _ = Compile("log(\"hi\", \"info\", \"Step 3\", true)\n", "LogStep")
+	for _, key := range []string{"<key>title</key>", "<key>includeDeviceDetails</key>"} {
+		if !strings.Contains(string(result), key) {
+			t.Fatalf("compiled Log Step is missing %s:\n%s", key, result)
+		}
+	}
+}

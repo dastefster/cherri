@@ -1,6 +1,6 @@
 // ===================================
 // Phone Model Name
-// v0.0.1 BUILD 2026-12-17 07:25
+// v0.0.2 BUILD 2026-12-18 21:45
 // Turns this iPhone's hardware code (like iPhone18,1) into the name people know it by (iPhone 17 Pro), so the Mac can show which phone it is paired with.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -16,12 +16,16 @@ import Foundation
 nonisolated enum PhoneModelName {
     // A new iPhone that isn't in the table yet falls back to plain "iPhone" until the next app update adds it.
     static var current: String {
+        name(forCode: identifier)
+    }
+
+    // The raw hardware code, like iPhone18,2. Bug reports want it because two phones with the same name can be different hardware.
+    static var identifier: String {
         var system = utsname()
         uname(&system)
-        let code = withUnsafePointer(to: &system.machine) {
+        return withUnsafePointer(to: &system.machine) {
             $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
         }
-        return name(forCode: code)
     }
 
     static func name(forCode code: String) -> String {
