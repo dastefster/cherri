@@ -1146,6 +1146,10 @@ func collectEncodedReference() {
 	references[identifier] = ref
 }
 
+// Shortcuts numbers a loop's Repeat Index or Repeat Item by how deep the loop is nested, counting both kinds of loop
+// together: the outer loop's is plain ("Repeat Index"), the next one in is "Repeat Item 2" or "Repeat Index 2", and
+// so on. repeatIndexDepth is that shared depth. repeatItemIndex is no longer used, but the test reset function
+// still sets it, so it stays declared.
 var repeatItemIndex = 1
 var repeatIndexDepth = 1
 
@@ -1205,8 +1209,8 @@ func collectRepeatEach(identifier string) {
 	var group = groupStatement(RepeatWithEach, &identifier)
 
 	var index string
-	if repeatItemIndex > 1 {
-		index = fmt.Sprintf(" %d", repeatItemIndex)
+	if repeatIndexDepth > 1 {
+		index = fmt.Sprintf(" %d", repeatIndexDepth)
 	}
 	var repeatItemIdentifier = collectIdentifier()
 
@@ -1249,7 +1253,7 @@ func collectRepeatEach(identifier string) {
 		repeatItem:   true,
 	}
 
-	repeatItemIndex++
+	repeatIndexDepth++
 }
 
 func collectConditionals(identifier string) {
@@ -1516,11 +1520,7 @@ func collectEndStatement() {
 
 	var controlFlowGroup = controlFlowGroups[groupingIdx]
 	if controlFlowGroup.groupType == Repeat || controlFlowGroup.groupType == RepeatWithEach {
-		if controlFlowGroup.groupType == RepeatWithEach {
-			repeatItemIndex--
-		} else {
-			repeatIndexDepth--
-		}
+		repeatIndexDepth--
 		reachable()
 	}
 
