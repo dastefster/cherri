@@ -25,11 +25,15 @@ func init() {
 	enumerations["logLevel"] = []string{"info", "success", "warning", "error"}
 
 	// Read from a Shortcuts export of the Log Step action: the identifier is bundle.intent, and each parameter's key is the Swift property name (messages, level).
-	// Level is optional because the app defaults it to info, so shortcuts compiled before it existed behave the same.
+	// Level, title and includeDeviceDetails are optional because the app defaults them, so shortcuts compiled before they existed behave the same.
 	actions["log"] = &actionDefinition{
 		doc: selfDoc{
-			title:       "Log Step",
-			description: "Records shortcut data in Cherri's developer log, with timestamps and selectable Info, Success, Warning, or Error levels. Log text, JSON, and other data to inspect execution and troubleshoot your shortcuts.",
+			title: "Log Step",
+			description: "Records shortcut data in Cherri's developer log, with timestamps and selectable Info, Success, Warning, or Error levels. Log text, JSON, and other data to inspect execution and troubleshoot your shortcuts.\n\n" +
+				"• Messages: What to log. Several messages are joined, one per line, into a single log entry.\n" +
+				"• Level: Info, Success, Warning, or Error. Defaults to Info.\n" +
+				"• Title: An optional heading shown above the message in the log. Titles are searchable.\n" +
+				"• Include Device Details: Adds the iOS version, device, app version, network, battery, Low Power Mode, and thermal state to the entry. Off by default.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
 		},
@@ -50,6 +54,21 @@ func init() {
 				enum:         "logLevel",
 				optional:     true,
 				defaultValue: "info",
+			},
+			{
+				// Added after Log Step shipped, so it is optional and shortcuts compiled without it behave the same.
+				name:      "title",
+				key:       "title",
+				validType: String,
+				optional:  true,
+			},
+			{
+				// Also added later. Off by default: collecting device details is only worth doing when someone asks for it.
+				name:         "includeDeviceDetails",
+				key:          "includeDeviceDetails",
+				validType:    Bool,
+				optional:     true,
+				defaultValue: false,
 			},
 		},
 	}
