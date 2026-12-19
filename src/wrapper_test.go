@@ -486,6 +486,25 @@ func TestLogIf(t *testing.T) {
 		t.Fatal("an unknown condition compiled")
 	}
 
+	// Attachments is the last, optional parameter, one list for both sides. A variable from an earlier action goes in as the files, and leaving it out writes no key.
+	var withFiles, filesErr = Compile("@photos = getLatestPhotos(2)\nlogIf(\"abc\", \"is\", \"abc\", \"Matched\", \"Missed\", \"info\", \"info\", true, \"\", \"\", false, @photos)\n", "LogIf")
+	if filesErr != nil {
+		t.Fatalf("attachments form failed to compile: %v", filesErr)
+	}
+	if !strings.Contains(string(withFiles), "<key>attachments</key>") {
+		t.Fatalf("attachments never reached the shortcut:\n%s", withFiles)
+	}
+	var filesCode, filesDecompErr = Decompile(withFiles, "LogIf")
+	if filesDecompErr != nil {
+		t.Fatalf("attachments form failed to decompile: %v", filesDecompErr)
+	}
+	if _, recompileErr := Compile(filesCode, "LogIf"); recompileErr != nil {
+		t.Fatalf("attachments form did not recompile after a round trip: %v\n%s", recompileErr, filesCode)
+	}
+	if strings.Contains(string(full), "<key>attachments</key>") {
+		t.Fatalf("an omitted attachments parameter was written anyway:\n%s", full)
+	}
+
 	// Without the second set of messages, no otherwise key is written: that side logs nothing.
 	var short, shortErr = Compile("logIf(\"abc\", \"is\", \"abc\", \"Matched\")\n", "LogIf")
 	if shortErr != nil {
