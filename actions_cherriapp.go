@@ -36,6 +36,7 @@ func init() {
 				"• Messages: What to log. Several messages are joined, one per line, into a single log entry.\n" +
 				"• Level: Info, Success, Warning, or Error. Defaults to Info.\n" +
 				"• Title: An optional heading shown above the message in the log. Titles are searchable.\n" +
+				"• Attachments: Files or images to keep with the line. Images show as thumbnails, and any file can be opened from the log. Each file can be up to 25 MB, and the log keeps up to 150 MB of attachments in total, removing the oldest first.\n" +
 				"• Include Device Details: Adds the iOS version, device, app version, network, battery, Low Power Mode, and thermal state to the entry. Off by default.",
 			category:    "thirdparty",
 			subcategory: "Cherri Shortcuts",
@@ -72,6 +73,13 @@ func init() {
 				validType:    Bool,
 				optional:     true,
 				defaultValue: false,
+			},
+			{
+				// Last, because Cherri passes arguments by position and every older form of the action must keep meaning the same thing. A variable, since it holds a file or an image from an earlier action and is passed through untouched.
+				name:      "attachments",
+				key:       "attachments",
+				validType: Variable,
+				optional:  true,
 			},
 		},
 	}
