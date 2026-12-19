@@ -127,6 +127,34 @@ func TestMinimumVersionDoesNotLeakBetweenCompiles(t *testing.T) {
 	}
 }
 
+func TestNestedLoopsAreNumberedByDepth(t *testing.T) {
+	var source = "@list = [\"a\", \"b\"]\n" +
+		"repeat i for 2 {\n" +
+		"    for item in @list {\n" +
+		"        repeat j for 2 {\n" +
+		"            show(\"{@i} {@item} {@j}\")\n" +
+		"        }\n" +
+		"    }\n" +
+		"}\n" +
+		"for again in @list {\n" +
+		"    show(\"{@again}\")\n" +
+		"}\n"
+	var result, err = Compile(source, "Nested")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text = string(result)
+	for _, want := range []string{"Repeat Index", "Repeat Item 2", "Repeat Index 3"} {
+		if !strings.Contains(text, "<string>"+want+"</string>") {
+			t.Errorf("expected a reference named %q", want)
+		}
+	}
+	// The loop after the nest is back at the top level, so its item is the plain name again.
+	if strings.Count(text, "<string>Repeat Item</string>") != 1 {
+		t.Errorf("expected the second top-level loop to use the plain 'Repeat Item'")
+	}
+}
+
 func TestCompilerVersion(t *testing.T) {
 	if CompilerVersion() == "" {
 		t.Fatal("empty version")
