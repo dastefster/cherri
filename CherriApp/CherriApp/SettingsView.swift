@@ -1,7 +1,7 @@
 // ===================================
 // Settings
-// v0.0.30 BUILD 2026-12-18 23:10
-// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Welcome), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page, and one Send Feedback row that opens a small menu: report or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
+// v0.0.31 BUILD 2026-12-19 08:55
+// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Report an Issue, Contact, Diagnostic Log), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -43,10 +43,12 @@ struct SettingsIcon: View {
     let color: Color
     // Thin symbols like plus.forwardslash.minus need more weight than the settings rows use to stay legible on a colored tile.
     var weight: Font.Weight = .semibold
+    // A wide symbol like the envelope needs to be smaller than the rest to keep a margin from the tile's edges.
+    var size: CGFloat = 15
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 15, weight: weight))
+            .font(.system(size: size, weight: weight))
             .foregroundStyle(.white)
             .frame(width: 29, height: 29)
             .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -58,12 +60,13 @@ struct SettingsLabel: View {
     let title: String
     let symbol: String
     let color: Color
+    var size: CGFloat = 15
 
     var body: some View {
         Label {
             Text(title)
         } icon: {
-            SettingsIcon(symbol: symbol, color: color)
+            SettingsIcon(symbol: symbol, color: color, size: size)
         }
     }
 }
@@ -82,7 +85,10 @@ struct SettingsView: View {
     @AppStorage(WhatsNew.lastSeenKey) private var lastSeenWhatsNew = ""
     @AppStorage(PremiumStore.unlockedKey) private var isPremium = false
     @AppStorage(LocalSigner.modeKey) private var signingMode = LocalSigner.serverMode
+    @Environment(\.openURL) private var openURL
     @State private var confirmingReset = false
+    // The report sheet opens from here, from the Help section.
+    @State private var showingReport = false
     // Debug only in practice: Reset What's New opens the sheet from here, because a sheet presented from the main screen would sit behind Settings.
     @State private var previewingWhatsNew = false
     #if DEBUG
@@ -192,6 +198,13 @@ struct SettingsView: View {
                 } label: {
                     SettingsLabel(title: "Documentation", symbol: "text.book.closed.fill", color: .gray)
                 }
+                // Buttons rather than Links, so the title keeps the normal text color instead of turning link blue.
+                Button { showingReport = true } label: {
+                    SettingsLabel(title: "Report an Issue", symbol: "flag.fill", color: .green)
+                }
+                Button(action: { openURL(Feedback.mailURL) }) {
+                    SettingsLabel(title: "Contact", symbol: "envelope.fill", color: .blue, size: 13)
+                }
                 // The app's own record of what Compile, Export, signing and Import did. Read-only, and it never leaves the device unless a report is sent.
                 NavigationLink {
                     DiagnosticLogView()
@@ -218,12 +231,6 @@ struct SettingsView: View {
                         SettingsLabel(title: "Rate on the App Store", symbol: "star.fill", color: Color(red: 0.96, green: 0.74, blue: 0.0))
                     }
                     .tint(Color("CherriPurpleText"))
-                }
-                // One row; the report-or-email choice lives on its own screen so the list stays short.
-                NavigationLink {
-                    FeedbackView()
-                } label: {
-                    SettingsLabel(title: "Send Feedback", symbol: "text.bubble.fill", color: .green)
                 }
                 Link(destination: URL(string: "https://cherrilang.org")!) {
                     SettingsLabel(title: "Cherri Language", symbol: "globe", color: .blue)
@@ -266,6 +273,9 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { activeIcon = UIApplication.shared.alternateIconName ?? "AppIcon" }
+        .sheet(isPresented: $showingReport) {
+            ReportSheet(context: ReportContext())
+        }
         .sheet(isPresented: $previewingWhatsNew) {
             WhatsNewSheet(releases: WhatsNew.unseen(since: "")) { previewingWhatsNew = false }
         }

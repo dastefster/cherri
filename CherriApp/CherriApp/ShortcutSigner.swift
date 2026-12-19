@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Signer Client
-// v0.0.15 BUILD 2026-12-17 05:35
+// v0.0.16 BUILD 2026-12-19 09:00
 // Sends a compiled (unsigned) Shortcut plist to the custom signing server and returns the signed .shortcut bytes. Signs on the user's own Mac instead, over an encrypted local connection, when My Mac is chosen in Settings (see LocalSigner and MacPairing).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -42,7 +42,7 @@ enum ShortcutSignerError: LocalizedError {
             case 503:
                 return "The signing server is busy right now (HTTP 503) and the app already retried. Wait a moment and try Export again.\(suffix)"
             case 500...599:
-                return "The signing server had a problem (HTTP \(code)) and the app already retried. It may be offline. Wait a moment and try Export again. If it keeps happening, tap Send Feedback in Settings.\(suffix)"
+                return "The signing server had a problem (HTTP \(code)) and the app already retried. It may be offline. Wait a moment and try Export again. If it keeps happening, tap Report an Issue in Settings.\(suffix)"
             default:
                 return "The signing server refused to sign the Shortcut (HTTP \(code)).\(suffix)"
             }
