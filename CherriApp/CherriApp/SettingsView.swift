@@ -1,7 +1,7 @@
 // ===================================
 // Settings
-// v0.0.29 BUILD 2026-12-17 10:48
-// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Log Step log), Your code (reset), Help (Guide, Documentation, Welcome), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page, and one Send Feedback row that opens a small menu: report or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
+// v0.0.30 BUILD 2026-12-18 23:10
+// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Welcome), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page, and one Send Feedback row that opens a small menu: report or email) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -171,7 +171,7 @@ struct SettingsView: View {
             } header: {
                 Text("Shortcut Actions")
             } footer: {
-                Text("Lines written by the Log Step action in your shortcuts. Stored only on this device.")
+                Text("Lines written by the Log Step and Log If actions in your shortcuts. Stored only on this device.")
                     .foregroundStyle(Color.helperText)
             }
 
