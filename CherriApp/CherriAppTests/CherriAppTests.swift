@@ -130,4 +130,46 @@ struct CherriAppTests {
         #expect(catalog.action(for: "a.Good")?.title == "Good")
         #expect(catalog.action(for: "a.Bad") == nil)
     }
+
+    // ===================================
+    // LOG IF CONDITIONS
+    // ===================================
+
+    @Test func logConditionsCompareText() {
+        // Text conditions are exact unless case sensitivity is turned off.
+        #expect(LogCondition.isEqual.matches(input: "Hello", comparison: "Hello", caseSensitive: true))
+        #expect(!LogCondition.isEqual.matches(input: "Hello", comparison: "hello", caseSensitive: true))
+        #expect(LogCondition.isEqual.matches(input: "Hello", comparison: "hello", caseSensitive: false))
+        #expect(LogCondition.isNot.matches(input: "Hello", comparison: "hello", caseSensitive: true))
+        #expect(!LogCondition.isNot.matches(input: "Hello", comparison: "hello", caseSensitive: false))
+
+        #expect(LogCondition.contains.matches(input: "low battery now", comparison: "battery", caseSensitive: true))
+        #expect(!LogCondition.contains.matches(input: "low Battery now", comparison: "battery", caseSensitive: true))
+        #expect(LogCondition.contains.matches(input: "low Battery now", comparison: "battery", caseSensitive: false))
+        #expect(LogCondition.doesNotContain.matches(input: "all good", comparison: "error", caseSensitive: true))
+        #expect(!LogCondition.doesNotContain.matches(input: "an Error", comparison: "error", caseSensitive: false))
+
+        #expect(LogCondition.beginsWith.matches(input: "Error: nope", comparison: "Error", caseSensitive: true))
+        #expect(!LogCondition.beginsWith.matches(input: "An Error", comparison: "Error", caseSensitive: true))
+        #expect(LogCondition.endsWith.matches(input: "file.json", comparison: ".json", caseSensitive: true))
+        #expect(!LogCondition.endsWith.matches(input: "file.json.bak", comparison: ".json", caseSensitive: true))
+        #expect(LogCondition.endsWith.matches(input: "FILE.JSON", comparison: ".json", caseSensitive: false))
+    }
+
+    @Test func logConditionsHandleEmptyAndMissingValues() {
+        // Missing input reads as empty text.
+        #expect(LogCondition.doesNotHaveAnyValue.matches(input: nil, comparison: nil, caseSensitive: true))
+        #expect(LogCondition.doesNotHaveAnyValue.matches(input: "", comparison: nil, caseSensitive: true))
+        #expect(!LogCondition.hasAnyValue.matches(input: nil, comparison: nil, caseSensitive: true))
+        #expect(LogCondition.hasAnyValue.matches(input: "0", comparison: nil, caseSensitive: true))
+        #expect(LogCondition.isNot.matches(input: nil, comparison: "x", caseSensitive: true))
+        #expect(LogCondition.doesNotContain.matches(input: nil, comparison: "x", caseSensitive: true))
+
+        // An empty comparison value behaves like an empty string in code.
+        #expect(LogCondition.contains.matches(input: "abc", comparison: "", caseSensitive: true))
+        #expect(LogCondition.beginsWith.matches(input: "abc", comparison: nil, caseSensitive: true))
+        #expect(LogCondition.endsWith.matches(input: "abc", comparison: "", caseSensitive: true))
+        #expect(!LogCondition.doesNotContain.matches(input: "abc", comparison: "", caseSensitive: true))
+        #expect(LogCondition.isEqual.matches(input: nil, comparison: "", caseSensitive: true))
+    }
 }

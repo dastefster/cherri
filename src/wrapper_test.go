@@ -435,3 +435,63 @@ func TestLogStepTitleAndDeviceDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestLogIf(t *testing.T) {
+	// Every form has to compile and survive the compile, decompile, recompile trip the importer relies on.
+	for _, source := range []string{
+		"logIf(\"abc\", \"is\", \"abc\", \"Matched\")\n",
+		"logIf(\"abc\", \"contains\", \"b\", \"Yes\", \"No\")\n",
+		"logIf(\"abc\", \"hasAnyValue\", \"\", \"Has a value\", \"Empty\")\n",
+		"logIf(\"abc\", \"doesNotHaveAnyValue\", \"\", \"Empty\")\n",
+		"logIf(\"abc\", \"beginsWith\", \"A\", \"Yes\", \"No\", \"success\", \"warning\", false, \"Hit\", \"Miss\", true)\n",
+		"const text = \"abc\"\nlogIf(text, \"endsWith\", \"c\", \"Yes\")\n",
+		"logIf(\"abc\", \"isNot\", \"abd\", \"Different\")\nlogIf(\"abc\", \"doesNotContain\", \"z\", \"Clean\")\n",
+	} {
+		var result, err = Compile(source, "LogIf")
+		if err != nil || !looksLikeShortcut(result) {
+			t.Fatalf("%q failed to compile: %v", source, err)
+		}
+
+		var code, decompErr = Decompile(result, "LogIf")
+		if decompErr != nil {
+			t.Fatalf("%q failed to decompile: %v", source, decompErr)
+		}
+		if !strings.Contains(code, "logIf(") {
+			t.Fatalf("%q did not decompile back to logIf:\n%s", source, code)
+		}
+		if _, recompileErr := Compile(code, "LogIf"); recompileErr != nil {
+			t.Fatalf("%q did not recompile after a round trip: %v\n%s", source, recompileErr, code)
+		}
+	}
+
+	// The keys must reach the shortcut under the names the app's intent reads.
+	var full, fullErr = Compile("logIf(\"abc\", \"contains\", \"b\", \"Yes\", \"No\", \"success\", \"error\", false, \"Hit\", \"Miss\", true)\n", "LogIf")
+	if fullErr != nil {
+		t.Fatalf("full form failed to compile: %v", fullErr)
+	}
+	for _, expected := range []string{
+		"<string>com.dastefster.CherriApp.LogIfIntent</string>",
+		"<key>input</key>", "<key>condition</key>", "<key>comparisonValue</key>", "<key>caseSensitive</key>",
+		"<key>thenMessages</key>", "<key>thenLevel</key>", "<key>thenTitle</key>",
+		"<key>otherwiseMessages</key>", "<key>otherwiseLevel</key>", "<key>otherwiseTitle</key>",
+		"<key>includeDeviceDetails</key>",
+	} {
+		if !strings.Contains(string(full), expected) {
+			t.Fatalf("compiled Log If is missing %s:\n%s", expected, full)
+		}
+	}
+
+	// A condition the app doesn't have must be refused here, not silently saved into a shortcut that then does nothing.
+	if _, err := Compile("logIf(\"abc\", \"bogus\", \"b\", \"Yes\")\n", "LogIf"); err == nil {
+		t.Fatal("an unknown condition compiled")
+	}
+
+	// Without the second set of messages, no otherwise key is written: that side logs nothing.
+	var short, shortErr = Compile("logIf(\"abc\", \"is\", \"abc\", \"Matched\")\n", "LogIf")
+	if shortErr != nil {
+		t.Fatalf("short form failed to compile: %v", shortErr)
+	}
+	if strings.Contains(string(short), "<key>otherwiseMessages</key>") {
+		t.Fatalf("an omitted otherwise side was written anyway:\n%s", short)
+	}
+}
