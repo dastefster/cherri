@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log View
-// v0.0.19 BUILD 2026-12-18 21:45
-// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first unless the sort option says oldest first, each line a card showing its level, its time and the gap since the previous line, with a search bar (messages and titles) and a level filter that narrow the lines, and a swipe on any card to copy, share or delete it, with a short "Copied to Clipboard" toast after a copy, a pause button that stops new lines from being logged until it is resumed, a trash menu that deletes either every line or only the lines the search and level filter are showing, and a Select mode for ticking several lines and deleting them together.
+// v0.0.20 BUILD 2026-12-19 06:45
+// Viewer for the Log Step action's log, reached from Settings: one block per shortcut run, newest first unless the sort option says oldest first, each line a card showing its level, its time and the gap since the previous line, with a search bar (messages, titles and attachment names) and a level filter that narrow the lines, and a swipe on any card to copy, share or delete it, with a short "Copied to Clipboard" toast after a copy, a pause button that stops new lines from being logged until it is resumed, a trash menu that deletes either every line or only the lines the search and level filter are showing, and a Select mode for ticking several lines and deleting them together.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -98,7 +98,8 @@ struct IntentLogView: View {
                 shownLevels.contains(row.entry.logLevel)
                     && (!searching
                         || row.entry.message.localizedCaseInsensitiveContains(trimmedQuery)
-                        || (row.entry.title?.localizedCaseInsensitiveContains(trimmedQuery) ?? false))
+                        || (row.entry.title?.localizedCaseInsensitiveContains(trimmedQuery) ?? false)
+                        || (row.entry.attachments?.contains { $0.name.localizedCaseInsensitiveContains(trimmedQuery) } ?? false))
             }
             guard !matches.isEmpty else { return nil }
             return Run(id: run.id, start: run.start, duration: run.duration, total: run.total, rows: matches)

@@ -495,3 +495,41 @@ func TestLogIf(t *testing.T) {
 		t.Fatalf("an omitted otherwise side was written anyway:\n%s", short)
 	}
 }
+
+func TestLogStepAttachments(t *testing.T) {
+	// Attachments is the last, optional parameter, so every older form has to keep compiling, and a variable from an earlier action goes in as the files.
+	for _, source := range []string{
+		"@photos = getLatestPhotos(2)\nlog(\"Latest photos\", \"info\", \"Photos\", false, @photos)\n",
+		"@photos = getLatestPhotos(1)\nlog(\"Just the photo\", \"info\", \"\", false, @photos)\n",
+		"log(\"No files\", \"info\", \"Plain\", true)\n",
+	} {
+		var result, err = Compile(source, "LogAttach")
+		if err != nil || !looksLikeShortcut(result) {
+			t.Fatalf("%q failed to compile: %v", source, err)
+		}
+
+		var code, decompErr = Decompile(result, "LogAttach")
+		if decompErr != nil {
+			t.Fatalf("%q failed to decompile: %v", source, decompErr)
+		}
+		if _, recompileErr := Compile(code, "LogAttach"); recompileErr != nil {
+			t.Fatalf("%q did not recompile after a round trip: %v\n%s", source, recompileErr, code)
+		}
+	}
+
+	var withFiles, err = Compile("@photos = getLatestPhotos(2)\nlog(\"Latest photos\", \"info\", \"Photos\", false, @photos)\n", "LogAttach")
+	if err != nil {
+		t.Fatalf("compile failed: %v", err)
+	}
+	if !strings.Contains(string(withFiles), "<key>attachments</key>") {
+		t.Fatalf("attachments never reached the shortcut:\n%s", withFiles)
+	}
+
+	var without, plainErr = Compile("log(\"No files\")\n", "LogAttach")
+	if plainErr != nil {
+		t.Fatalf("compile failed: %v", plainErr)
+	}
+	if strings.Contains(string(without), "<key>attachments</key>") {
+		t.Fatalf("an omitted attachments parameter was written anyway:\n%s", without)
+	}
+}

@@ -1,7 +1,7 @@
 // ===================================
 // Intent Log Store
-// v0.0.5 BUILD 2026-12-18 21:45
-// Append-only log in the shared App Group that Cherri Shortcuts' own Shortcuts actions write to (one JSON line per step), and the in-app log list reads. Each step is written the moment it runs, so a crash in the shortcut still leaves everything logged so far. Logging can be paused, which makes every write a no-op until it is resumed. Lines can be deleted one at a time or in groups by id.
+// v0.0.6 BUILD 2026-12-19 06:10
+// Append-only log in the shared App Group that Cherri Shortcuts' own Shortcuts actions write to (one JSON line per step), and the in-app log list reads. Each step is written the moment it runs, so a crash in the shortcut still leaves everything logged so far. Logging can be paused, which makes every write a no-op until it is resumed. Lines can be deleted one at a time or in groups by id. A line can carry attached files, kept by LogMedia, which are removed together with the line.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -22,6 +22,7 @@ nonisolated struct IntentLogEntry: Codable, Identifiable, Hashable, Sendable {
     // Both optional for the same reason: lines written before they existed have neither, and still read fine.
     let title: String?
     let deviceDetails: [DeviceDetail]?
+    let attachments: [LogAttachment]?
 
     // Lines without a level, or with one this build doesn't know, read as info.
     var logLevel: LogLevel {
@@ -35,8 +36,8 @@ nonisolated struct IntentLogEntry: Codable, Identifiable, Hashable, Sendable {
 
 // nonisolated on purpose: the project defaults to the main actor, and an intent can run while no UI is up.
 nonisolated enum IntentLogStore {
-    // Keep identical to SharedImport.groupID and the entitlements.
-    private static let groupID = "group.com.dastefster.CherriApp"
+    // Keep identical to SharedImport.groupID and the entitlements. Not private: LogMedia keeps its files in the same container.
+    static let groupID = "group.com.dastefster.CherriApp"
     private static let fileName = "intent-log.jsonl"
 
     // When the file passes this size the oldest half is dropped, so the log can never grow without bound.
@@ -67,12 +68,15 @@ nonisolated enum IntentLogStore {
     // WRITE
     // ===================================
 
+    // The id can be made first, because a line's attached files are kept under it before the line itself is written.
     static func append(
+        id: UUID = UUID(),
         kind: String,
         message: String,
         level: LogLevel = .info,
         title: String? = nil,
-        deviceDetails: [DeviceDetail]? = nil
+        deviceDetails: [DeviceDetail]? = nil,
+        attachments: [LogAttachment]? = nil
     ) {
         // Checked here, not in each action, so every action that logs obeys it and none can forget to.
         guard !isPaused else { return }
@@ -85,13 +89,14 @@ nonisolated enum IntentLogStore {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
         let entry = IntentLogEntry(
-            id: UUID(),
+            id: id,
             date: Date(),
             kind: kind,
             message: message,
             level: level.rawValue,
             title: title,
-            deviceDetails: deviceDetails
+            deviceDetails: deviceDetails,
+            attachments: attachments?.isEmpty == false ? attachments : nil
         )
         guard var line = try? encoder.encode(entry) else { return }
         line.append(0x0A)
@@ -131,6 +136,11 @@ nonisolated enum IntentLogStore {
             trimmed.append(0x0A)
         }
         try? trimmed.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+
+        // The dropped lines' files go with them.
+        struct LineID: Decodable { let id: UUID }
+        let keptIDs = Set(kept.compactMap { try? JSONDecoder().decode(LineID.self, from: Data($0)).id })
+        LogMedia.shared.sweep(keeping: keptIDs)
     }
 
     // ===================================
@@ -176,6 +186,7 @@ nonisolated enum IntentLogStore {
             kept.append(0x0A)
         }
         try? kept.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        LogMedia.shared.remove(entryIDs: ids)
     }
 
     // ===================================
@@ -188,5 +199,6 @@ nonisolated enum IntentLogStore {
 
         guard let url = fileURL else { return }
         try? FileManager.default.removeItem(at: url)
+        LogMedia.shared.removeAll()
     }
 }

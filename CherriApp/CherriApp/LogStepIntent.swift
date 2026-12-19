@@ -1,17 +1,18 @@
 // ===================================
 // Log Step Intent
-// v0.0.8 BUILD 2026-12-18 22:15
-// Cherri Shortcuts' first own Shortcuts action: Log Step adds one line, made of one or more messages, an optional level and title, and optionally the device's details, to the in-app log without opening the app.
+// v0.0.9 BUILD 2026-12-19 06:45
+// Cherri Shortcuts' first own Shortcuts action: Log Step adds one line, made of one or more messages, an optional level and title, optional files or images, and optionally the device's details, to the in-app log without opening the app.
 // dev by @dastefster 🍒🔨
 // ===================================
 
 import AppIntents
+import UniformTypeIdentifiers
 
 // ===================================
 // LOG STEP
 // ===================================
 
-// The type name and the parameter keys ("messages", "level", "title", "includeDeviceDetails") are saved inside every shortcut that uses this action, so none of them change once this ships. "level", "title" and "includeDeviceDetails" are optional, so shortcuts saved before they existed keep working untouched.
+// The type name and the parameter keys ("messages", "level", "title", "attachments", "includeDeviceDetails") are saved inside every shortcut that uses this action, so none of them change once this ships. "level", "title", "attachments" and "includeDeviceDetails" are optional, so shortcuts saved before they existed keep working untouched.
 struct LogStepIntent: AppIntent {
     static let title: LocalizedStringResource = "Log Step"
     static let description = IntentDescription(
@@ -21,6 +22,7 @@ struct LogStepIntent: AppIntent {
         • Messages: What to log. Several messages are joined, one per line, into a single log entry.
         • Level: Info, Success, Warning, or Error. Defaults to Info.
         • Title: An optional heading shown above the message in the log. Titles are searchable.
+        • Attachments: Files or images to keep with the line. Images show as thumbnails, and any file can be opened from the log. Each file can be up to 25 MB, and the log keeps up to 150 MB of attachments in total, removing the oldest first.
         • Include Device Details: Adds the iOS version, device, app version, network, battery, Low Power Mode, and thermal state to the entry. Off by default.
         """,
         categoryName: "Cherri Shortcuts"
@@ -39,6 +41,10 @@ struct LogStepIntent: AppIntent {
     @Parameter(title: "Title")
     var title: String?
 
+    // Any file type, and an image from an earlier action arrives here as a file too.
+    @Parameter(title: "Attachments", default: [], supportedContentTypes: [.item])
+    var attachments: [IntentFile]
+
     @Parameter(title: "Include Device Details", default: false)
     var includeDeviceDetails: Bool
 
@@ -47,6 +53,7 @@ struct LogStepIntent: AppIntent {
         Summary("Log \(\.$messages)") {
             \.$level
             \.$title
+            \.$attachments
             \.$includeDeviceDetails
         }
     }
@@ -57,12 +64,17 @@ struct LogStepIntent: AppIntent {
         let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         // Skipped while logging is paused, since the line would be dropped anyway.
         let details = includeDeviceDetails && !IntentLogStore.isPaused ? await DeviceDetails.collect() : nil
+        // The files are kept under the line's id before the line is written, so a line never points at files that aren't there yet. Skipped while paused, like the line itself.
+        let id = UUID()
+        let kept = IntentLogStore.isPaused ? [] : LogMedia.shared.store(attachments, entryID: id)
         IntentLogStore.append(
+            id: id,
             kind: "step",
             message: message,
             level: level,
             title: cleanTitle?.isEmpty == false ? cleanTitle : nil,
-            deviceDetails: details
+            deviceDetails: details,
+            attachments: kept
         )
         return .result()
     }

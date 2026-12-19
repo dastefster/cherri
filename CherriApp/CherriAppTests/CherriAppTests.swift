@@ -5,8 +5,10 @@
 //  Created by Stefan Hottel on 10/15/26.
 //
 
+import AppIntents
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 @testable import CherriApp
 
 struct CherriAppTests {
@@ -171,5 +173,244 @@ struct CherriAppTests {
         #expect(LogCondition.endsWith.matches(input: "abc", comparison: "", caseSensitive: true))
         #expect(!LogCondition.doesNotContain.matches(input: "abc", comparison: "", caseSensitive: true))
         #expect(LogCondition.isEqual.matches(input: nil, comparison: "", caseSensitive: true))
+    }
+
+    // ===================================
+    // LOG MEDIA
+    // ===================================
+
+    // A store on its own temporary folder with tiny limits, so a test never touches the real log or needs a big file.
+    private func makeMedia(perFile: Int = 1_000, total: Int = 3_000) -> (LogMedia, URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("logmedia-\(UUID().uuidString)", isDirectory: true)
+        return (LogMedia(root: root, limits: .init(perFile: perFile, total: total, thumbnailPixels: 64)), root)
+    }
+
+    private func textFile(_ name: String, bytes: Int) -> IntentFile {
+        IntentFile(data: Data(repeating: 0x61, count: bytes), filename: name, type: .plainText)
+    }
+
+    private func pngFile(_ name: String, width: Int, height: Int) -> IntentFile {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return format
+        }())
+        let data = renderer.pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return IntentFile(data: data, filename: name, type: .png)
+    }
+
+    @Test func logMediaKeepsSmallFilesAndNamesThemByPosition() throws {
+        let (media, root) = makeMedia()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+
+        let result = media.store([textFile("Notes & ideas?.txt", bytes: 200)], entryID: id)
+
+        #expect(result.count == 1)
+        #expect(result[0].stored)
+        #expect(result[0].name == "Notes & ideas?.txt")
+        #expect(result[0].byteCount == 200)
+        #expect(result[0].fileName == "0.txt")
+        let url = try #require(media.fileURL(for: result[0], entryID: id))
+        #expect(try Data(contentsOf: url).count == 200)
+    }
+
+    @Test func logMediaRecordsButDoesNotKeepAFileOverTheLimit() {
+        let (media, root) = makeMedia()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+
+        let result = media.store([textFile("big.bin", bytes: 5_000)], entryID: id)
+
+        #expect(result.count == 1)
+        #expect(!result[0].stored)
+        #expect(result[0].fileName == nil)
+        #expect(result[0].byteCount == 5_000)
+        #expect(media.fileURL(for: result[0], entryID: id) == nil)
+    }
+
+    @Test func logMediaMakesAThumbnailAndKeepsOneEvenWhenTheImageIsTooBig() throws {
+        let (media, root) = makeMedia(perFile: 600, total: 100_000)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let image = pngFile("wide.png", width: 640, height: 320)
+
+        let result = media.store([image], entryID: id)
+
+        #expect(result.count == 1)
+        // The file is far bigger than the limit, but its thumbnail is kept so the card can still show it.
+        #expect(!result[0].stored)
+        let thumbnailURL = try #require(media.thumbnailURL(for: result[0], entryID: id))
+        let thumbnail = try #require(UIImage(contentsOfFile: thumbnailURL.path))
+        #expect(max(thumbnail.size.width, thumbnail.size.height) <= 64)
+        #expect(thumbnail.size.width > thumbnail.size.height)
+    }
+
+    @Test func logMediaStopsOneLineFromUsingMoreThanTheTotal() {
+        let (media, root) = makeMedia(perFile: 1_000, total: 2_500)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+
+        let result = media.store([
+            textFile("a.txt", bytes: 900),
+            textFile("b.txt", bytes: 900),
+            textFile("c.txt", bytes: 900),
+        ], entryID: id)
+
+        #expect(result.map(\.stored) == [true, true, false])
+    }
+
+    @Test func logMediaDropsTheOldestLinesFilesFirstWhenTheTotalIsPassed() throws {
+        let (media, root) = makeMedia(perFile: 1_000, total: 2_500)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = UUID(), second = UUID(), third = UUID()
+
+        let a = media.store([textFile("a.txt", bytes: 900)], entryID: first)
+        // Folders are ordered by creation time, so give each one a distinct, increasing date.
+        try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: -30)], ofItemAtPath: try #require(media.folder(for: first)).path)
+        let b = media.store([textFile("b.txt", bytes: 900)], entryID: second)
+        try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: -20)], ofItemAtPath: try #require(media.folder(for: second)).path)
+        let c = media.store([textFile("c.txt", bytes: 900)], entryID: third)
+
+        // 2,700 bytes in total passed the 2,500 limit, so only the oldest line lost its file.
+        #expect(media.fileURL(for: a[0], entryID: first) == nil)
+        #expect(media.fileURL(for: b[0], entryID: second) != nil)
+        #expect(media.fileURL(for: c[0], entryID: third) != nil)
+    }
+
+    @Test func logMediaRemovesAndSweepsFolders() throws {
+        let (media, root) = makeMedia()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let kept = UUID(), removed = UUID(), orphan = UUID(), fresh = UUID()
+        for id in [kept, removed, orphan, fresh] {
+            _ = media.store([textFile("x.txt", bytes: 10)], entryID: id)
+        }
+
+        media.remove(entryIDs: [removed])
+        #expect(!FileManager.default.fileExists(atPath: try #require(media.folder(for: removed)).path))
+
+        // A folder whose line isn't in the log goes, unless it is young enough that its line may still be on its way.
+        try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: -600)], ofItemAtPath: try #require(media.folder(for: orphan)).path)
+        media.sweep(keeping: [kept])
+        #expect(FileManager.default.fileExists(atPath: try #require(media.folder(for: kept)).path))
+        #expect(!FileManager.default.fileExists(atPath: try #require(media.folder(for: orphan)).path))
+        #expect(FileManager.default.fileExists(atPath: try #require(media.folder(for: fresh)).path))
+
+        media.removeAll()
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+
+    @Test func logMediaGivesAFileWithoutAnExtensionOneFromItsType() throws {
+        let (media, root) = makeMedia()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+
+        let result = media.store([textFile("include code = true", bytes: 20)], entryID: id)
+
+        // Quick Look decides how to show a file from its extension, so a plain text file needs one.
+        #expect(result[0].fileName == "0.txt")
+        let copy = try #require(media.previewCopy(of: result[0], entryID: id))
+        #expect(copy.lastPathComponent == "include code = true.txt")
+        #expect(try Data(contentsOf: copy).count == 20)
+    }
+
+    @Test func logMediaPreviewNamesAreSafeAndKeepTheOriginalExtension() {
+        func attachment(_ name: String) -> LogAttachment {
+            LogAttachment(name: name, typeIdentifier: nil, byteCount: 1, stored: true, fileName: "0", thumbnailName: nil)
+        }
+        #expect(LogMedia.displayFileName(for: attachment("report.pdf")) == "report.pdf")
+        #expect(LogMedia.displayFileName(for: attachment("a/b: c.png")) == "a_b_ c.png")
+        #expect(LogMedia.displayFileName(for: attachment("   ")) == "File")
+    }
+
+    private func pdfFile(_ name: String, type: UTType = .data) -> IntentFile {
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792)).pdfData { context in
+            context.beginPage()
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 50, y: 50, width: 200, height: 100))
+        }
+        return IntentFile(data: data, filename: name, type: type)
+    }
+
+    @Test func logMediaRecognisesAPDFWhateverItIsCalled() throws {
+        let (media, root) = makeMedia(perFile: 100_000, total: 300_000)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+
+        // The name and type Shortcuts gave a real one: nothing that says PDF.
+        let result = media.store([pdfFile("aut.2019.0059")], entryID: id)
+
+        #expect(result[0].stored)
+        #expect(result[0].fileName == "0.pdf")
+        #expect(result[0].type?.conforms(to: .pdf) == true)
+
+        let copy = try #require(media.previewCopy(of: result[0], entryID: id))
+        #expect(copy.lastPathComponent == "aut.2019.0059.pdf")
+    }
+
+    @Test func logMediaGivesAPDFAThumbnailOfItsFirstPage() throws {
+        let (media, root) = makeMedia(perFile: 100_000, total: 300_000)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+
+        let result = media.store([pdfFile("Report.pdf", type: .pdf)], entryID: id)
+
+        #expect(result[0].thumbnailName != nil)
+        let thumbnail = try #require(media.thumbnailURL(for: result[0], entryID: id))
+        let image = try #require(UIImage(contentsOfFile: thumbnail.path))
+        #expect(max(image.size.width, image.size.height) <= 64)
+    }
+
+    @Test func logMediaKeepsAnExtensionThatAlreadyFits() {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        #expect(LogMedia.resolvedType(name: "a.jpeg", declared: .jpeg, header: nil) == .jpeg)
+        #expect(LogMedia.extensionToAdd(own: "jpeg", resolved: .jpeg) == nil)
+        #expect(LogMedia.extensionToAdd(own: "txt", resolved: .plainText) == nil)
+        #expect(LogMedia.extensionToAdd(own: "0059", resolved: .pdf) == "pdf")
+        #expect(LogMedia.extensionToAdd(own: "", resolved: .plainText) == "txt")
+        #expect(LogMedia.sniffedType(png) == .png)
+        #expect(LogMedia.sniffedType(Data([1, 2, 3, 4])) == nil)
+    }
+
+    // Shortcuts hands over a file on disk, not bytes in memory, so this is the shape a real PDF arrives in.
+    @Test func logMediaThumbnailsAPDFThatArrivesAsAFileOnDisk() throws {
+        let (media, root) = makeMedia(perFile: 100_000, total: 300_000)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+
+        let pdf = pdfFile("x")
+        let incoming = FileManager.default.temporaryDirectory.appendingPathComponent("incoming-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: incoming) }
+        let url = incoming.appendingPathComponent("Paper_and_Infographic")
+        try pdf.data.write(to: url)
+
+        let result = media.store([IntentFile(fileURL: url, filename: "Paper_and_Infographic", type: .pdf)], entryID: id)
+
+        #expect(result[0].stored)
+        #expect(result[0].fileName == "0.pdf")
+        #expect(result[0].thumbnailName != nil)
+        #expect(media.thumbnailURL(for: result[0], entryID: id) != nil)
+    }
+
+    @Test func logMediaThumbnailsAPDFWithAGenericTypeAndNoExtension() throws {
+        let (media, root) = makeMedia(perFile: 100_000, total: 300_000)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+
+        // Shortcuts hands over a file on disk, not its bytes, and this one has no extension and only a generic type.
+        let onDisk = FileManager.default.temporaryDirectory.appendingPathComponent("handed-\(UUID().uuidString)")
+        try pdfFile("x").data.write(to: onDisk)
+        defer { try? FileManager.default.removeItem(at: onDisk) }
+        let file = IntentFile(fileURL: onDisk, filename: "Erikson_Paper_and_Infographic_Hottel_PSY2314", type: .data)
+
+        let result = media.store([file], entryID: id)
+
+        #expect(result[0].stored)
+        #expect(result[0].fileName == "0.pdf")
+        #expect(result[0].thumbnailName != nil)
     }
 }
