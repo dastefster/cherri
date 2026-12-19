@@ -1,6 +1,6 @@
 // ===================================
 // Report Sheet
-// v0.0.2 BUILD 2026-12-17 06:37
+// v0.0.5 BUILD 2026-12-19 09:50
 // The screen behind "Report this error" and the log's "Report an Issue": a note box, an optional email and shortcut link, an Include my code switch that starts off, and a preview of exactly what would be sent. Send saves the report on the phone and sends it to the signing server (ReportUploader), and the sheet then shows the report's ID, or says it will send later when the phone is offline or the server is down; Send by email instead opens the share sheet with the same text. Nothing leaves the phone unless the person taps one of the two.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -31,6 +31,7 @@ struct ReportSheet: View {
     @State private var email = ""
     @State private var link: String
     @State private var includeCode = false
+    @FocusState private var focused: Field?
     @State private var snapshot: ReportSnapshot?
     @State private var phase = Phase.editing
     @State private var saveFailed = false
@@ -63,6 +64,9 @@ struct ReportSheet: View {
         )
     }
 
+    // The three boxes at the top, so the keyboard can be put away on purpose.
+    private enum Field { case note, email, link }
+
     var body: some View {
         let current = payload
 
@@ -89,6 +93,8 @@ struct ReportSheet: View {
                 }
             }
         }
+        // While the form is open, only Cancel closes it. A swipe down is too easy to do by accident, and with the keyboard's own drag so close by it would throw away what was typed.
+        .interactiveDismissDisabled(isEditing)
         .onAppear {
             if snapshot == nil { snapshot = ReportBuilder.snapshot() }
         }
@@ -107,6 +113,7 @@ struct ReportSheet: View {
         Form {
             Section {
                 TextField("What were you trying to do?", text: $note, axis: .vertical)
+                    .focused($focused, equals: .note)
                     .lineLimit(4...10)
                     .onChange(of: note) {
                         if note.count > ReportBuilder.maxNoteCharacters {
@@ -119,6 +126,9 @@ struct ReportSheet: View {
 
             Section {
                 TextField("you@example.com", text: $email)
+                    .focused($focused, equals: .email)
+                    .submitLabel(.done)
+                    .onSubmit { focused = nil }
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -132,6 +142,9 @@ struct ReportSheet: View {
 
             Section {
                 TextField("https://www.icloud.com/shortcuts/…", text: $link)
+                    .focused($focused, equals: .link)
+                    .submitLabel(.done)
+                    .onSubmit { focused = nil }
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .textInputAutocapitalization(.never)
@@ -153,9 +166,11 @@ struct ReportSheet: View {
             Section {
                 if let current {
                     summary(current)
+                    // The keyboard goes away before the preview opens. Left up, it stays over the bottom of this screen on the way back and hides the Send bar.
                     NavigationLink("Show full report") {
                         ReportPreviewView(text: ReportBuilder.text(for: current))
                     }
+                    .simultaneousGesture(TapGesture().onEnded { focused = nil })
                 }
             } header: {
                 Text("What gets sent")
@@ -164,6 +179,7 @@ struct ReportSheet: View {
                     .foregroundStyle(Color.helperText)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { sendBar(current) }
     }
 
