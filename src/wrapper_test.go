@@ -8,6 +8,7 @@
 package cherrilib
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,6 +173,58 @@ func TestDecompileNumberConditionWithADecimal(t *testing.T) {
 	}
 	if !strings.Contains(code, "< 0.1") {
 		t.Errorf("expected the condition to read '< 0.1', got:\n%s", code)
+	}
+}
+
+func TestNumberedLoopNamesSurviveAnImport(t *testing.T) {
+	var source = "@names = [\"a\", \"b\"]\n@tags = [\"x\", \"y\"]\nfor name in @names {\n    for tag in @tags {\n        repeat count for 2 {\n            show(\"{@name} {@tag} {RepeatIndex3}\")\n        }\n    }\n}\n"
+	var compiled, err = Compile(source, "Numbered")
+	if err != nil {
+		t.Fatalf("the default numbered loop names should compile: %v", err)
+	}
+	for _, name := range []string{"Repeat Item 2", "Repeat Index 3"} {
+		if !strings.Contains(string(compiled), name) {
+			t.Errorf("expected the compiled shortcut to refer to %q", name)
+		}
+	}
+
+	var code, decompileErr = Decompile(compiled, "Numbered")
+	if decompileErr != nil {
+		t.Fatalf("decompile failed: %v", decompileErr)
+	}
+	if !strings.Contains(code, "RepeatItem2") || !strings.Contains(code, "RepeatIndex3") {
+		t.Errorf("expected the numbered loop names in the decompiled code, got:\n%s", code)
+	}
+	if strings.Contains(code, "Repeat_") {
+		t.Errorf("a numbered loop name was turned into a user variable:\n%s", code)
+	}
+
+	if _, err := Compile(code, "Numbered"); err != nil {
+		t.Errorf("the decompiled code should compile again: %v\n%s", err, code)
+	}
+}
+
+func TestGenericItemPropertiesKeepTheirType(t *testing.T) {
+	var cases = map[string]string{
+		"Name":               "WFItemName",
+		"File Size":          "WFFileSizeProperty",
+		"File Extension":     "WFFileExtensionProperty",
+		"File Path":          "WFFilePath",
+		"Creation Date":      "WFFileCreationDate",
+		"Last Modified Date": "WFFileModificationDate",
+	}
+	for property, userInfo := range cases {
+		var source = fmt.Sprintf("@entry = getCurrentLocation()\nif @entry['%s'] == \"x\" {\n    show(\"y\")\n}\n", property)
+		var compiled, err = Compile(source, "Property")
+		if err != nil {
+			t.Fatalf("%s: %v", property, err)
+		}
+		// Shortcuts loses the value's type (shows "Anything", with only the has-any-value
+		// comparison) unless the aggrandizement carries the internal key for this property
+		// alongside its display name.
+		if !strings.Contains(string(compiled), userInfo) {
+			t.Errorf("%s: expected the compiled shortcut to carry %q, it only had the display name", property, userInfo)
+		}
 	}
 }
 

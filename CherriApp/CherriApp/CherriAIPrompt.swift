@@ -1,6 +1,6 @@
 // ===================================
 // Cherri AI Prompt
-// v0.0.2 BUILD 2026-12-19 13:30
+// v0.0.3 BUILD 2026-12-19 15:52
 // The instructions that teach a model to write Cherri, kept inside the app so they never ship as text in a helper shortcut. Prompt text is v8 from the tuning experiments, except the variable rules and examples, which changed on 2026-12-19 (const for direct hand-offs, @variable for kept values) and have not been scored yet.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -39,7 +39,7 @@ RULES
 - confirm() returns nothing. It shows OK and Cancel, and Cancel stops the shortcut, so never assign it to a variable or compare it. For a yes/no question, call confirm() and then do the action on the next line. To branch on different answers, use a menu.
 - A repeat counter starts at 1, not 0: repeat i for 3 gives 1, 2, 3. Use @i as it is and never add or subtract 1 to fix it.
 - A parameter shown as qty(number, unitName) takes a quantity written as qty(amount, "unit"), with the unit taken from that enum in ENUMS. For example startTimer(qty(5, "min")) and adjustDate(CurrentDate, "Add", qty(20, "min")). Never pass the unit or the amount alone.
-- After you write a // MISSING: comment, write nothing else for that step: no workaround, no similar action, no placeholder, no guess. If the whole request is impossible, the program is only the MISSING comment.
+- After you write a // MISSING: comment, write nothing else for that step: no workaround, no similar action, no placeholder, no guess. Only that step is left out. Every other step in the request still gets written with listed actions, including the steps that come after it. A later step is left out too only when it truly cannot run without the missing step's result, and then it gets its own // MISSING: comment. If the whole request is impossible, the program is only the MISSING comment.
 - Keep programs short and simple. Prefer plain, working code over clever code.
 
 EXAMPLES
@@ -264,6 +264,7 @@ getDates(variable input)
 getDeviceDetail(deviceDetail detail)
 getDeviceUsage(deviceUsageType ?usageType, variable ?device, usageDuration ?during, text ?startTime, text ?startTime)
 getDictionary(variable input): dictionary
+getDistance(variable destination, variable ?start, distanceMode ?mode, distanceUnit ?unit, distanceAccuracy ?accuracy, bool ?avoidTolls, bool ?avoidHighways)
 getEmails(text input): array
 getEmojiName(text emoji): text
 getEventDetail(variable event, eventDetail detail)
@@ -323,6 +324,7 @@ getShortcuts(): array
 getStoredValue(text key, bool ?global)
 getText(variable input): text
 getTextFromImage(variable image): text
+getTravelTime(variable destination, variable ?start, routeMode ?mode, bool ?avoidTolls, bool ?avoidHighways)
 getURLDetail(text url, URLDetail detail)
 getURLHeaders(text url)
 getURLs(text input): array
@@ -378,6 +380,7 @@ nothing()
 number(variable number): number
 openApp(text appID)
 openCustomXCallbackURL(text url, text ?successKey, text ?cancelKey, text ?errorKey, text ?successURL)
+openDirections(variable destination, variable ?start, routeMode ?mode, directionsApp ?app)
 openFile(variable file, bool ?askWhenRun)
 openInMaps(variable location)
 openMessagesInbox(messagesInboxes inbox)
@@ -438,6 +441,7 @@ saveToDropboxPrompt(variable file, bool ?overwrite)
 search(text query, number ?limit, array ?resultType): array
 searchAppStore(text query)
 searchGiphy(text query)
+searchLocalBusinesses(text query, variable ?location, searchSortOrder ?sortBy, qty(number, searchRadiusUnit) ?radius)
 searchPasswords(text query)
 searchPhotos(text criteria): array
 searchPodcasts(text query)
@@ -617,6 +621,10 @@ dateUnit: sec | min | hr | days | weeks | months | yr
 deviceDetail: Device Name | Device Hostname | Device Model | Device Is Watch | System Version | Screen Width | Screen Height | Current Volume | Current Brightness | Current Appearance
 deviceUsageType: all | app | website
 editEventDetail: Start Date | End Date | Is All Day | Location | Duration | My Status | Attendees | URL | Title | Notes | Attachments
+directionsApp: Maps
+distanceAccuracy: Best | NearestTenMeters | HundredMeters | Kilometer | ThreeKilometers
+distanceMode: Direct | Driving | Walking | Biking
+distanceUnit: Miles | Kilometers
 encodeVideoSizes: 640×480 | 960×540 | 1280×720 | 1920×1080 | 3840×2160 | HEVC 1920×1080 | HEVC 3840x2160 | ProRes 422
 encodeVideoSpeeds: 0.5X | Normal | 2X
 eventDetail: Start Date | End Date | Is All Day | Calendar | Location | Has Alarms | Duration | Is Canceled | My Status | Organizer | Organizer Is Me | Attendees | Number of Attendees | URL | Title | Notes | Attachments | File Size | File Extension | Creation Date | File Path | Last Modified Date | Name
@@ -654,6 +662,9 @@ repeatMode: None | One | All
 roundingPlace: Millions | Hundred Thousands | Ten Thousands | Thousands | Hundreds | Tens | Integer | Tenths | Hundredths | Thousandths | Ten-Thousandths | Hundred-Thousandths | Millionths | Ten-Millionths | Hundred-Millionths | Billionths | 10^
 saveToPlaygroundBehavior: always | askWhenRun | never
 searchEngine: Amazon | Bing | DuckDuckGo | eBay | Google | Reddit | Twitter | Yahoo! | YouTube
+routeMode: Driving | Walking | Transit | Biking
+searchRadiusUnit: mi | km | m | ft | yd | in
+searchSortOrder: Relevance | Distance
 seekBehavior: To Time | Forward By | Backward By
 shazamDetail: Apple Music ID | Artist | Title | Is Explicit | Lyrics Snippet | Lyric Snippet Synced | Artwork | Video URL | Shazam URL | Apple Music URL | Name
 shortcutDetail: Folder | Icon | Action Count | File Size | File Extension Creation Date | File Path | Last Modified Date | Name
