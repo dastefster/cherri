@@ -804,6 +804,15 @@ func decompVariableReference(name string) string {
 		return "RepeatItem"
 	}
 
+	// A nested loop's variables are numbered by depth: "Repeat Item 2", "Repeat Index 3".
+	for _, kind := range []string{"Repeat Item ", "Repeat Index "} {
+		if depthText, numbered := strings.CutPrefix(name, kind); numbered {
+			if depth, convErr := strconv.Atoi(depthText); convErr == nil && depth >= 2 && depth <= maxRepeatNesting {
+				return strings.ReplaceAll(kind, " ", "") + depthText
+			}
+		}
+	}
+
 	sanitizeIdentifier(&name)
 	return "@" + name
 }

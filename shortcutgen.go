@@ -440,7 +440,7 @@ func variableValueWithSerialization(variable varValue, serializationType string)
 			})
 		} else {
 			aggrandizements = append(aggrandizements, Aggrandizement{
-				PropertyUserInfo: 0,
+				PropertyUserInfo: genericPropertyUserInfo(variable.getAs),
 				Type:             "WFPropertyVariableAggrandizement",
 				PropertyName:     variable.getAs,
 			})
@@ -573,6 +573,27 @@ func makeAttachmentValues() {
 	}
 }
 
+// genericItemPropertyUserInfo is the internal key Shortcuts stores for each of the properties
+// every magic variable can carry (Name, File Size, ...), set alongside PropertyName so the
+// value keeps a text (or date/number) type instead of coming back as "Anything" with no comparison
+// operators. Confirmed from Shortcuts' own output; a property not in this map falls back to 0,
+// which is what left every one of these broken before this fix.
+var genericItemPropertyUserInfo = map[string]string{
+	"Name":               "WFItemName",
+	"File Size":          "WFFileSizeProperty",
+	"File Extension":     "WFFileExtensionProperty",
+	"File Path":          "WFFilePath",
+	"Creation Date":      "WFFileCreationDate",
+	"Last Modified Date": "WFFileModificationDate",
+}
+
+func genericPropertyUserInfo(propertyName string) any {
+	if userInfo, found := genericItemPropertyUserInfo[propertyName]; found {
+		return userInfo
+	}
+	return 0
+}
+
 func makeAggrandizement(valueType *tokenType, variable *varValue, getAs string) (aggrandizement Aggrandizement) {
 	switch *valueType {
 	case Dict:
@@ -592,6 +613,7 @@ func makeAggrandizement(valueType *tokenType, variable *varValue, getAs string) 
 		aggrandizement.DictionaryKey = getAs
 	} else {
 		aggrandizement.PropertyName = getAs
+		aggrandizement.PropertyUserInfo = genericPropertyUserInfo(getAs)
 	}
 
 	return aggrandizement
