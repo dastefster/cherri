@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.32 BUILD 2026-12-25 00:14
+// v0.0.33 BUILD 2026-12-25 02:36
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -1017,4 +1017,95 @@ func TestWalletTriggerNeedsAnID(t *testing.T) {
 			t.Fatalf("%s: got %v", line, err)
 		}
 	}
+}
+
+// ===================================
+// FIND CONTACTS FILTERS
+// ===================================
+
+const findContactsSource = `#include 'actions/contacts'
+
+@who = "Sam"
+const family = findContacts("Name", "A to Z", 5) where "Group" == "Fam" && "Birthday" isToday
+const named = findContacts() where "Name" contains @who
+const either = findContacts("Date Modified", "Latest First", 3) where "Phone Numbers" contains "555" || "Relationship to Me" == "Sister" || "Has Photo" == true
+const recent = filterContacts(named, "Random") where "First Name" != "Stefan {@who}"
+    && "Birthday" inTheLast 3 weeks
+    && "Birthday" <> "1990-01-01" "2000-12-31"
+    && "Date Created" >= "2026-01-05"
+show("{family} {either} {recent}")
+`
+
+func TestFindContactsWhere(t *testing.T) {
+	var compiled = mustCompile(t, findContactsSource)
+	for _, stored := range []string{"WFContentPredicateTableTemplate", "<string>Creation Date</string>", "<string>Last Modified Date</string>", "<string>sister</string>", "<key>WFContentItemLimitEnabled</key>", "<date>1990-01-01T"} {
+		if !strings.Contains(string(compiled), stored) {
+			t.Errorf("compiled Shortcut is missing %s", stored)
+		}
+	}
+
+	var imported, err = Decompile(compiled, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		`where "Group" == "Fam" && "Birthday" isToday`,
+		`findContacts() where "Name" contains @who`,
+		`"Phone Numbers" contains "555" || "Relationship to Me" == "sister" || "Has Photo" == true`,
+		`"Birthday" inTheLast 3 weeks && "Birthday" <> "1990-01-01" "2000-12-31" && "Date Created" >= "2026-01-05"`,
+		`"First Name" != "Stefan {@who}"`,
+	} {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+}
+
+func TestWhereMistakesAreReported(t *testing.T) {
+	for source, expected := range map[string]string{
+		`findContacts() where "Name" == "a" && "Company" == "b" || "Notes" == "c"`: "can't be mixed",
+		`findContacts() where "Shoe Size" == "9"`:                                  "can't be filtered on",
+		`findContacts() where "Has No Photo" == true`:                              "== false",
+		`findContacts() where "Group" contains "Fam"`:                              "doesn't work with",
+		`findContacts() where "Date Created" inTheNext 2 days`:                     "doesn't work with",
+		`findContacts() where "Birthday" == "tomorrow"`:                            "date written as",
+		`findContacts() where "Birthday" inTheLast 2 fortnights`:                   "Expected days",
+		`alert("hi") where "Name" == "a"`:                                          "doesn't take a 'where' filter",
+	} {
+		var _, err = Compile("#include 'actions/contacts'\n"+source+"\n", "Shortcut")
+		if err == nil || !strings.Contains(err.Error(), expected) {
+			t.Errorf("%s: expected an error about %q, got %v", source, expected, err)
+		}
+	}
+}
+
+func TestImportNeverDropsAFilter(t *testing.T) {
+	var source = `rawAction("is.workflow.actions.filter.files", {"WFContentItemFilter": {"Value": {"WFActionParameterFilterPrefix": 1, "WFContentPredicateBoundedDate": false, "WFActionParameterFilterTemplates": [{"Operator": 2, "Property": "Creation Date", "Removable": true, "Values": {"Unit": 4, "Date": "2026-01-05T05:00:00Z"}}]}, "WFSerializationType": "WFContentPredicateTableTemplate"}})
+`
+	var compiled = mustCompile(t, source)
+	var imported, err = Decompile(compiled, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(imported, "rawAction(") || !strings.Contains(imported, "TODO: Kept as a raw action") {
+		t.Fatalf("expected the filter to be kept as a raw action:\n%s", imported)
+	}
+	var again = string(mustCompile(t, imported))
+	for _, stored := range []string{"<date>2026-01-05T05:00:00Z</date>", "<string>WFContentPredicateTableTemplate</string>", "<integer>2</integer>"} {
+		if !strings.Contains(again, stored) {
+			t.Errorf("recompiled filter is missing %s", stored)
+		}
+	}
+}
+
+func TestImportKeepsAskDefaultAnswer(t *testing.T) {
+	var imported, err = Decompile(mustCompile(t, "const name = prompt(\"Name?\", \"Text\", \"Stefan\")\nshow(name)\n"), "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(imported, `"Stefan"`) {
+		t.Fatalf("default answer was dropped:\n%s", imported)
+	}
+	mustCompile(t, imported)
 }

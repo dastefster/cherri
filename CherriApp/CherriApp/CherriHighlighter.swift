@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Syntax Highlighter
-// v0.0.9 BUILD 2026-12-16 18:15
+// v0.0.10 BUILD 2026-12-25 02:37
 // Colors comments, strings, numbers, operators, type names, keywords, #directives, @variables, declared names (const, loop and function parameters) and action calls in a text view using the current theme. Regex passes only, so it stays instant on normal-sized shortcuts.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -79,7 +79,7 @@ enum CherriHighlighter {
             #"(#[A-Za-z]+)"#,                                                                                       // 3 directive
             #"(@[A-Za-z_][A-Za-z0-9_]*)"#,                                                                          // 4 variable
             #"(\b\d+(?:\.\d+)?\b)"#,                                                                                // 5 number
-            #"(\b(?:if|else|repeat|for|in|function|const|enum|action|true|false|nil|contains|beginsWith|endsWith)\b)"#, // 6 keyword
+            #"(\b(?:if|else|repeat|for|in|function|const|enum|action|true|false|nil|contains|beginsWith|endsWith|where|isToday|inTheLast|inTheNext)\b)"#, // 6 keyword
             #"(\b(?:ShortcutInput|Clipboard|CurrentDate|Device|Ask)\b)"#,                                           // 7 global variable
             #"(\b(?:text|number|float|bool|dictionary|array|variable|rawtext)\b(?!\s*\())"#,                        // 8 type name
             #"(\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\())"#,                                                                // 9 action call
