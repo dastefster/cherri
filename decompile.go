@@ -1821,7 +1821,8 @@ func matchSplitAction(splitActions *[]actionValue, parameters map[string]any, id
 
 	// Look-alikes that score the same come out of the sort in whatever order the action map happened to be built in, which Go
 	// randomizes. Summarize Text and Summarize Key Points differ only by one fixed value, so a plain Summarize came back as
-	// either one. Break ties the same way every time: not Mac-only, then the fewest fixed values the shortcut lacks, then name.
+	// either one. Break ties the same way every time: not Mac-only, then the fewest fixed values the shortcut lacks, then the
+	// action marked default, then name.
 	var best = bestMatch(matches)
 
 	if !competingMatches(matches) {
@@ -1877,6 +1878,10 @@ func bestMatch(matches []actionMatch) (best actionMatch) {
 			}
 		case candidate.extra != best.extra:
 			if candidate.extra < best.extra {
+				best = candidate
+			}
+		case best.action.definition.defaultAction != candidate.action.definition.defaultAction:
+			if candidate.action.definition.defaultAction {
 				best = candidate
 			}
 		case candidate.action.identifier < best.action.identifier:
