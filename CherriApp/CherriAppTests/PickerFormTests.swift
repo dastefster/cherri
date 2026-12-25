@@ -1,6 +1,6 @@
 // ===================================
 // Picker Form Tests
-// v0.0.6 BUILD 2026-12-25 13:09
+// v0.0.7 BUILD 2026-12-25 13:58
 // Compiles everything the Automations and Find forms can write, one menu choice at a time, and every pick from a variable menu, so no choice in the app can end in a compiler error.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -593,12 +593,19 @@ struct PickerFormTests {
     // ===================================
 
     @Test func everyPickerIconExistsOnIOS() {
-        let symbols = [PickerIcons.automations] + PickerIcons.triggers.values + PickerIcons.actions.values
+        let symbols = [PickerIcons.automations, PickerIcons.favorites] + PickerIcons.triggers.values + PickerIcons.actions.values
         let missing = symbols.map(\.name).filter { UIImage(systemName: $0) == nil }
         #expect(missing.isEmpty, "Missing SF Symbols: \(missing.sorted())")
 
         #expect(Set(Self.catalog.triggers.map(\.id)) == Set(PickerIcons.triggers.keys))
         #expect(Set(Self.findActions.map(\.name)) == Set(PickerIcons.actions.keys))
+    }
+
+    @Test func favoritesKeepTheirOrderAndSkipUnknownActions() throws {
+        let catalog = try ActionCatalog.load().addingControlFlowActions().addingVariableActions()
+        #expect(catalog.starred(["show", "noSuchAction", "alert"]).map(\.name) == ["show", "alert"])
+        #expect(catalog.starred(["noSuchAction"]).isEmpty)
+        #expect(catalog.actions.contains { $0.displayName == FavoritesHowTo.exampleTitle })
     }
 
     @Test func starredFilterActionsMoveToTheirFindEntry() {

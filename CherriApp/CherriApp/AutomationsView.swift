@@ -1,6 +1,6 @@
 // ===================================
 // Automations
-// v0.0.3 BUILD 2026-12-25 12:38
+// v0.0.4 BUILD 2026-12-25 13:58
 // The action picker's Automations screen: every trigger under the same headings Shortcuts uses, each with its icon. Tapping one opens a form with its menus and a live preview of the #trigger line it adds to the top of the code.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -11,25 +11,36 @@ import SwiftUI
 // CARD
 // ===================================
 
-// Shaped like the "Name, color and icon" card above it, but on the normal row color with a blue outline.
-struct AutomationsCard: View {
+// Shaped like the "Name, color and icon" card at the top of the picker, but on the normal row color and outlined in its icon's color. Automations and Favorites both use it.
+struct PickerCard: View {
+    let title: String
+    var subtitle: String? = nil
+    let symbol: PickerSymbol
+
     var body: some View {
         HStack(spacing: 12) {
-            PickerIcon(symbol: PickerIcons.automations, font: .title, width: 44)
+            PickerIcon(symbol: symbol, font: .title, width: 44)
                 .frame(height: 44)
 
-            Text("Automations")
-                .font(.headline)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.helperText)
+                }
+            }
 
             Spacer()
 
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.blue)
+                .foregroundStyle(symbol.color)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(UIColor.secondarySystemGroupedBackground)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.blue.opacity(0.7), lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(symbol.color.opacity(0.7), lineWidth: 1.5))
         .contentShape(Rectangle())
     }
 }

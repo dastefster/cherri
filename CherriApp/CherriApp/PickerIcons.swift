@@ -1,6 +1,6 @@
 // ===================================
 // Picker Icons
-// v0.0.1 BUILD 2026-12-25 09:14
+// v0.0.2 BUILD 2026-12-25 13:58
 // The SF Symbols the action picker shows next to automation triggers and Find actions, in the colors Shortcuts uses for them. Anything not listed here has no icon yet.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -20,6 +20,7 @@ struct PickerSymbol {
 
 enum PickerIcons {
     static let automations = PickerSymbol(name: "deskclock", color: .blue)
+    static let favorites = PickerSymbol(name: "star.fill", color: FavoritesStore.tint)
 
     // By the trigger's ID in the catalog. Bluetooth and CarPlay have no SF Symbol of their own.
     static let triggers: [String: PickerSymbol] = [

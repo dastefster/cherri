@@ -1,7 +1,7 @@
 // ===================================
 // Action Picker
-// v0.0.26 BUILD 2026-12-25 10:14
-// Searchable list of every Cherri action. Tapping one opens its fill-in form (or inserts it straight away if it has no parameters), swiping left quick-adds starter code, swiping right stars it as a favorite, and the info button opens its help. Favorites sit in their own gold section at the top and can be reordered. A highlighted card at the top opens the shortcut's name, color and icon editor, and one under it opens the automation triggers.
+// v0.0.27 BUILD 2026-12-25 13:58
+// Searchable list of every Cherri action. Tapping one opens its fill-in form (or inserts it straight away if it has no parameters), swiping left quick-adds starter code, swiping right stars it as a favorite, and the info button opens its help. Three cards at the top open the shortcut's name, color and icon editor, the automation triggers, and the favorites, which can be reordered on their own screen.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -31,6 +31,7 @@ struct ActionPickerView: View {
     // The picker's copy of the source is a snapshot, so the card shows a change made from here straight away.
     @State private var styleOverride: ShortcutStyle?
     @State private var showsAutomations = false
+    @State private var showsFavorites = false
 
     var body: some View {
         NavigationStack {
@@ -53,26 +54,17 @@ struct ActionPickerView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    if showsFavoritesEdit {
-                        Button {
-                            withAnimation { editMode = editMode.isEditing ? .inactive : .active }
-                        } label: {
-                            // Without this the two titles cross-fade on top of each other while the button resizes.
-                            Text(editMode.isEditing ? "Done" : "Edit Favorites")
-                                .contentTransition(.identity)
-                                .transaction { $0.animation = nil }
-                        }
-                    }
-                }
             }
             .searchable(text: $query, prompt: "Search actions")
             .navigationDestination(isPresented: $showsAutomations) {
                 AutomationsView(triggers: catalog?.triggers ?? []) { present(.trigger($0)) }
             }
-            // Reordering only makes sense on the plain list, and it ends on its own once the last favorite is gone.
-            .onChange(of: query) { _, _ in editMode = .inactive }
-            .onChange(of: favorites.names.isEmpty) { _, empty in
+            .navigationDestination(isPresented: $showsFavorites) {
+                favoritesScreen
+            }
+            // Leaving the screen, or removing the last favorite, ends reordering.
+            .onChange(of: showsFavorites) { _, _ in editMode = .inactive }
+            .onChange(of: starredActions.isEmpty) { _, empty in
                 if empty { editMode = .inactive }
             }
         }
@@ -108,15 +100,6 @@ struct ActionPickerView: View {
     // LIST
     // ===================================
 
-    // How far a favorite's card sits inside its row, on every side. Also the gap between neighbors is twice this.
-    private static let favoriteCardInset: CGFloat = 6
-
-    // The Edit button only shows when there is a favorite on screen to edit.
-    private var showsFavoritesEdit: Bool {
-        guard let catalog, query.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-        return favorites.names.contains { name in catalog.actions.contains { $0.name == name && !$0.isRetired } }
-    }
-
     // What Use Model's form switches between.
     private var modelActions: [CatalogAction] {
         catalog?.actions.filter { ModelActions.includes($0.name) } ?? []
@@ -131,17 +114,15 @@ struct ActionPickerView: View {
 
         let foundTriggers = search.isEmpty ? [] : catalog.triggers.filter { $0.matches(search) }
 
-        // Hidden while searching so nothing shows up twice. Names the catalog no longer has stay saved but aren't listed.
-        let favoriteActions = search.isEmpty
-            ? favorites.names.compactMap { name in catalog.actions.first { $0.name == name && !$0.isRetired && !ActionVariants.isAlternate($0.name) } }
-            : []
-
         return List {
             if showsStyleCard(for: search) {
                 Section {
                     styleCard
-                    // A search lists the triggers themselves, so it doesn't need the way in.
-                    if search.isEmpty { automationsCard }
+                    // A search finds the triggers and starred actions themselves, so it doesn't need the ways in.
+                    if search.isEmpty {
+                        automationsCard
+                        favoritesCard
+                    }
                 }
                 .listRowSeparator(.hidden)
             }
@@ -154,42 +135,6 @@ struct ActionPickerView: View {
                 }
             }
 
-            if !favoriteActions.isEmpty {
-                Section {
-                    ForEach(favoriteActions) { action in
-                        actionRow(for: action)
-                            // Matches the inset on the card behind it, so the text keeps the same distance from the card's edge.
-                            .padding(.horizontal, Self.favoriteCardInset)
-                            .padding(.vertical, Self.favoriteCardInset)
-                            // Swipe-to-delete would fight Quick Add, so removing is only offered while editing.
-                            .deleteDisabled(!editMode.isEditing)
-                    }
-                    .onMove { offsets, destination in
-                        favorites.move(visible: favoriteActions.map(\.name), from: offsets, to: destination)
-                    }
-                    .onDelete { offsets in
-                        favorites.remove(visible: favoriteActions.map(\.name), at: offsets)
-                    }
-                    // Each favorite is its own rounded card. The list clips a row's outer corners by its position, with a bigger radius than ours, and a lifted row keeps that clip. The card sits a few points inside the row so the clip never reaches it, which leaves all four corners the same.
-                    .listRowBackground(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(FavoritesStore.rowBackground)
-                            .padding(Self.favoriteCardInset)
-                    )
-                    .listRowSeparator(.hidden)
-                } header: {
-                    // The same tile as the Settings rows, and a title in the normal text color so it stays readable in light mode.
-                    HStack(spacing: 10) {
-                        SettingsIcon(symbol: "star.fill", color: FavoritesStore.tint, weight: .bold)
-                        Text("Favorites")
-                            .font(.title3.bold())
-                            // An explicit color, because a section header turns .primary into a muted gray.
-                            .foregroundStyle(Color(UIColor.label))
-                    }
-                    .textCase(nil)
-                }
-            }
-
             ForEach(sections, id: \.0.id) { section in
                 Section(section.0.title) {
                     ForEach(section.1) { action in
@@ -198,11 +143,92 @@ struct ActionPickerView: View {
                 }
             }
         }
-        .environment(\.editMode, $editMode)
         // White rows on the pale default page barely show their edges in light mode, so the page behind them is a step darker there.
         .scrollContentBackground(colorScheme == .light ? .hidden : .automatic)
         .background(colorScheme == .light ? Color(UIColor.systemGray5) : Color.clear)
+        // Only while this list is in front, so a star on the Favorites screen isn't felt twice.
+        .sensoryFeedback(.selection, trigger: favorites.names) { _, _ in !showsFavorites }
+    }
+
+    // ===================================
+    // FAVORITES
+    // ===================================
+
+    // How far a favorite's card sits inside its row, on every side. Also the gap between neighbors is twice this.
+    private static let favoriteCardInset: CGFloat = 6
+
+    private var starredActions: [CatalogAction] {
+        catalog?.starred(favorites.names) ?? []
+    }
+
+    // Always there, because with nothing starred it leads to how to star something.
+    private var favoritesCard: some View {
+        Button {
+            showsFavorites = true
+        } label: {
+            PickerCard(title: "Favorites", subtitle: starredActions.isEmpty ? "No favorites yet" : nil, symbol: PickerIcons.favorites)
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .listRowBackground(Color.clear)
+    }
+
+    private var favoritesScreen: some View {
+        Group {
+            if starredActions.isEmpty {
+                FavoritesHowTo(example: catalog?.actions.first { $0.displayName == FavoritesHowTo.exampleTitle })
+            } else {
+                favoritesList
+            }
+        }
+        .scrollContentBackground(colorScheme == .light ? .hidden : .automatic)
+        .background(colorScheme == .light ? Color(UIColor.systemGray5) : Color.clear)
+        .navigationTitle("Favorites")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                if !starredActions.isEmpty {
+                    Button {
+                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                    } label: {
+                        // Without this the two titles cross-fade on top of each other while the button resizes.
+                        Text(editMode.isEditing ? "Done" : "Edit Favorites")
+                            .contentTransition(.identity)
+                            .transaction { $0.animation = nil }
+                    }
+                }
+            }
+        }
         .sensoryFeedback(.selection, trigger: favorites.names)
+    }
+
+    private var favoritesList: some View {
+        let actions = starredActions
+
+        return List {
+            ForEach(actions) { action in
+                actionRow(for: action)
+                    // Matches the inset on the card behind it, so the text keeps the same distance from the card's edge.
+                    .padding(.horizontal, Self.favoriteCardInset)
+                    .padding(.vertical, Self.favoriteCardInset)
+                    // Swipe-to-delete would fight Quick Add, so removing is only offered while editing.
+                    .deleteDisabled(!editMode.isEditing)
+            }
+            .onMove { offsets, destination in
+                favorites.move(visible: actions.map(\.name), from: offsets, to: destination)
+            }
+            .onDelete { offsets in
+                favorites.remove(visible: actions.map(\.name), at: offsets)
+            }
+            // Each favorite is its own rounded card. The list clips a row's outer corners by its position, with a bigger radius than ours, and a lifted row keeps that clip. The card sits a few points inside the row so the clip never reaches it, which leaves all four corners the same.
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(FavoritesStore.rowBackground)
+                    .padding(Self.favoriteCardInset)
+            )
+            .listRowSeparator(.hidden)
+        }
+        .environment(\.editMode, $editMode)
     }
 
     // ===================================
@@ -316,12 +342,11 @@ struct ActionPickerView: View {
         .listRowBackground(Color.clear)
     }
 
-    // Right under the style card and above Favorites, so a long list of favorites never pushes it down.
     private var automationsCard: some View {
         Button {
             showsAutomations = true
         } label: {
-            AutomationsCard()
+            PickerCard(title: "Automations", symbol: PickerIcons.automations)
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
@@ -334,31 +359,8 @@ struct ActionPickerView: View {
                 PickerIcon(symbol: symbol)
             }
 
-            rowText(for: action)
+            ActionRowText(action: action)
         }
-    }
-
-    private func rowText(for action: CatalogAction) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(action.displayName)
-                .font(.body)
-            if action.isDeprecated {
-                Text("Deprecated, still works for now")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.red)
-            }
-            Text(action.listSubtitle)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(Color.helperText)
-            if let description = action.shownDescription, !description.isEmpty {
-                Text(description.withCodeWords)
-                    .font(.caption)
-                    .foregroundStyle(Color.helperText)
-                    .lineLimit(2)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
     }
 
     // ===================================
@@ -398,6 +400,38 @@ struct ActionPickerView: View {
         } catch {
             loadError = error.localizedDescription
         }
+    }
+}
+
+// ===================================
+// ROW TEXT
+// ===================================
+
+// An action's name, code and description. The favorites how-to draws its demo row with it too.
+struct ActionRowText: View {
+    let action: CatalogAction
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(action.displayName)
+                .font(.body)
+            if action.isDeprecated {
+                Text("Deprecated, still works for now")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+            }
+            Text(action.listSubtitle)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(Color.helperText)
+            if let description = action.shownDescription, !description.isEmpty {
+                Text(description.withCodeWords)
+                    .font(.caption)
+                    .foregroundStyle(Color.helperText)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
