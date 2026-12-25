@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.48 BUILD 2026-12-25 07:48
+// v0.0.49 BUILD 2026-12-25 14:46
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"howett.net/plist"
 )
 
 // ===================================
@@ -1633,6 +1635,88 @@ func TestImportPrefersTheDefaultAction(t *testing.T) {
 	for _, want := range []string{"confirm(\"Hi\"", "updateContact(@c", "round(3.4", "matchText(\"a+\""} {
 		if !strings.Contains(imported, want) {
 			t.Errorf("import is missing %q:\n%s", want, imported)
+		}
+	}
+}
+
+// ===================================
+// ADD, SUBTRACT AND APPEND
+// ===================================
+
+// The actions a compiled Shortcut runs, by the end of each identifier, with the operation on a math action.
+func actionSteps(t *testing.T, compiled []byte) string {
+	t.Helper()
+	var shortcut struct {
+		WFWorkflowActions []struct {
+			WFWorkflowActionIdentifier string
+			WFWorkflowActionParameters map[string]any
+		}
+	}
+	if _, err := plist.Unmarshal(compiled, &shortcut); err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	var made = make(map[string]bool)
+	for _, action := range shortcut.WFWorkflowActions {
+		var parts = strings.Split(action.WFWorkflowActionIdentifier, ".")
+		var step = parts[len(parts)-1]
+		if step == "math" {
+			step += fmt.Sprint(action.WFWorkflowActionParameters["WFMathOperation"])
+		}
+		steps = append(steps, step)
+		if id, ok := action.WFWorkflowActionParameters["UUID"].(string); ok {
+			if made[id] {
+				t.Errorf("two actions share the UUID of %s", step)
+			}
+			made[id] = true
+		}
+	}
+	return strings.Join(steps, " ")
+}
+
+// `+=` only added when the right side was a typed whole number. Decimals, variables, loop values and action results
+// compiled to a Set Variable that pointed at nothing, so a running total came out as the last value or empty.
+func TestModifiersDoTheirMath(t *testing.T) {
+	var cases = []struct{ source, steps string }{
+		{"@t = 1\n@t += 4.5\n", "number setvariable math+ setvariable"},
+		{"@t = 1\n@t += 5\n@t += 5\n", "number setvariable math+ setvariable math+ setvariable"},
+		{"@t = 1\n@b = 2\n@t += @b\n", "number setvariable number setvariable math+ setvariable"},
+		{"@t = 9\n@t -= 1.5\n", "number setvariable math- setvariable"},
+		{"@t = 8\n@b = 2\n@t /= @b\n", "number setvariable number setvariable math÷ setvariable"},
+		{"@t = 1\n@a = 2\n@t += @a * 3\n", "number setvariable number setvariable math× math+ setvariable"},
+		{"#include 'actions/device'\n@t = 0\nconst b = getBatteryLevel()\n@t += b\n", "number setvariable getbatterylevel math+ setvariable"},
+		{"#include 'actions/device'\n@t = 0\n@t += getBatteryLevel()\n", "number setvariable getbatterylevel math+ setvariable"},
+		{"@t = 0\nrepeat i for 3 {\n@t += @i\n}\n", "number setvariable count setvariable math+ setvariable nothing count nothing"},
+		{"@t = 0\n@l = [1.5, 2]\nfor p in @l {\n@t += @p\n}\n", "number setvariable list setvariable each setvariable math+ setvariable nothing each nothing"},
+		{"@s = \"a\"\n@s += 5\n", "gettext setvariable gettext setvariable"},
+		{"@s = \"a\"\n@b = \"c\"\n@s += @b\n", "gettext setvariable gettext setvariable gettext setvariable"},
+		{"@b = \"x\"\n@l: array\n@l += @b\n", "gettext setvariable appendvariable"},
+	}
+	for _, each := range cases {
+		if got := actionSteps(t, mustCompile(t, each.source)); got != each.steps {
+			t.Errorf("%q\n got %s\nwant %s", each.source, got, each.steps)
+		}
+	}
+
+	if _, err := Compile("@t = 1\n@t -= \"x\"\n", "Example"); err == nil {
+		t.Error("taking text away from a number should be an error")
+	}
+}
+
+// Add to Variable has to stay Add to Variable through an import and a rebuild.
+func TestImportKeepsAddToVariable(t *testing.T) {
+	for _, source := range []string{
+		"@l: array\n@l += \"a\"\n@l += \"b\"\nshow(\"{@l}\")\n",
+		"@b = \"x\"\n@l: array\n@l += @b\nshow(\"{@l}\")\n",
+		"@l: array\n@l = \"seed\"\n@l += \"b\"\nshow(\"{@l}\")\n",
+	} {
+		var compiled = mustCompile(t, source)
+		var imported, err = Decompile(compiled, "Shortcut")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want, got := actionSteps(t, compiled), actionSteps(t, mustCompile(t, imported)); got != want {
+			t.Errorf("%q\n got %s\nwant %s\n%s", source, got, want, imported)
 		}
 	}
 }
