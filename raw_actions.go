@@ -21,11 +21,14 @@ func defineRawAction() {
 			},
 		},
 		makeParams: func(args []actionArgument) map[string]any {
-			if len(args) == 1 {
+			if len(args) == 1 || args[1].valueType == Nil {
 				return map[string]any{}
 			}
 
-			var params = getArgValue(args[1]).(map[string]interface{})
+			var params, isDictionary = getArgValue(args[1]).(map[string]interface{})
+			if !isDictionary {
+				parserError("The parameters of a raw action have to be written out as a dictionary, like {\"WFInput\": \"text\"}. To pass a variable in, use it as a value: \"${name}\".")
+			}
 			handleRawParams(params)
 
 			return params
@@ -51,9 +54,19 @@ func handleRawParams(params map[string]any) {
 			continue
 		}
 
+		// A place and a Focus are plain dictionaries too. Wrapped as a dictionary field, the action comes out blank.
+		if place, plain := value.(map[string]any); plain && (key == "WFLocation" || key == "FocusModes") && !isTypedShortcutValue(place) {
+			continue
+		}
+
 		// A content filter is a plain dictionary as well.
 		if isPredicateTable(value) {
 			params[key] = restorePredicateValues(key, value)
+			continue
+		}
+
+		// So is a value already in one of Shortcuts' own shapes, like an amount with a unit.
+		if stored, plain := value.(map[string]any); plain && isPlainStoredValue(stored) {
 			continue
 		}
 
@@ -72,9 +85,7 @@ func normalizeRawActionParamValue(value any) any {
 			return value
 		}
 		if rawActionVariableValueRegex.MatchString(v) {
-			return variableValue(varValue{
-				value: strings.Trim(v, "${@}"),
-			})
+			return rawVariableValue(v)
 		}
 		return attachmentValues(v)
 	case map[string]any:
@@ -85,6 +96,21 @@ func normalizeRawActionParamValue(value any) any {
 	default:
 		return value
 	}
+}
+
+// rawVariableValue reads "${name}", "${name['Property']}" or "${name.type}" as a variable on its own.
+func rawVariableValue(reference string) any {
+	var parts = collectInlineVarRegex.FindStringSubmatch(strings.TrimPrefix(reference, "$"))
+	if parts == nil {
+		return variableValue(varValue{value: strings.Trim(reference, "${@}")})
+	}
+
+	var value = varValue{value: parts[1], getAs: parts[2], coerce: parts[3]}
+	if found, known := getVariableValue(parts[1]); known {
+		value.valueType = found.valueType
+	}
+
+	return variableValue(value)
 }
 
 func normalizeRawActionDictionary(value map[string]any) map[string]any {

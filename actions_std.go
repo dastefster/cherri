@@ -164,21 +164,21 @@ var actions = map[string]*actionDefinition{
 				return
 			}
 
-			var repeatDays = getArgValue(args[3])
-			for _, day := range repeatDays.([]interface{}) {
+			var repeatDays, _ = getArgValue(args[3]).([]interface{})
+			for _, day := range repeatDays {
 				if !slices.Contains(weekdays, strings.ToLower(day.(string))) {
 					parserError(fmt.Sprintf("Invalid repeat weekday for alarm '%s'", day))
 				}
 			}
 		},
 		appendParamsFunc: func(args []actionArgument) (params map[string]any) {
-			if len(args) < 4 {
+			if len(args) < 4 || args[3].valueType == Nil {
 				return
 			}
 
-			var repeatDays = getArgValue(args[3])
+			var repeatDays, _ = getArgValue(args[3]).([]interface{})
 			var repeats []map[string]any
-			for _, day := range repeatDays.([]interface{}) {
+			for _, day := range repeatDays {
 				var dayStr = day.(string)
 				var dayLower = strings.ToLower(dayStr)
 				var dayCap = capitalize(dayStr)
@@ -321,12 +321,10 @@ var actions = map[string]*actionDefinition{
 			},
 		},
 		check: func(args []actionArgument, _ *actionDefinition) {
-			if len(args) > 1 && args[0].valueType == Variable {
-				parserError("Shortcuts only allows one variable for an email address.")
-			}
+			checkContactRows(args, "an email address")
 		},
 		makeParams: func(args []actionArgument) map[string]any {
-			if args[0].valueType == Variable {
+			if isVariableArgument(args[0]) {
 				return map[string]any{
 					"WFEmailAddress": argumentValue(args, 0),
 				}
@@ -355,12 +353,10 @@ var actions = map[string]*actionDefinition{
 			},
 		},
 		check: func(args []actionArgument, _ *actionDefinition) {
-			if len(args) > 1 && args[0].valueType == Variable {
-				parserError("Shortcuts only allows one variable for a phone number.")
-			}
+			checkContactRows(args, "a phone number")
 		},
 		makeParams: func(args []actionArgument) map[string]any {
-			if args[0].valueType == Variable {
+			if isVariableArgument(args[0]) {
 				return map[string]any{
 					"WFPhoneNumber": argumentValue(args, 0),
 				}
@@ -418,10 +414,18 @@ var actions = map[string]*actionDefinition{
 				optional:     true,
 			},
 		},
+		decomp: decompNewContact,
+		check: func(args []actionArgument, _ *actionDefinition) {
+			for i, what := range map[int]string{2: "a phone number", 3: "an email address"} {
+				if len(args) > i {
+					checkContactRows(args[i:i+1], what)
+				}
+			}
+		},
 		appendParamsFunc: func(args []actionArgument) (params map[string]any) {
 			params = make(map[string]any)
 			if len(args) >= 3 {
-				if args[2].valueType == Variable {
+				if isVariableArgument(args[2]) {
 					params["WFContactPhoneNumbers"] = argumentValue(args, 2)
 				} else {
 					params["WFContactPhoneNumbers"] = contactValue(phoneNumber, []actionArgument{args[2]})
@@ -429,7 +433,7 @@ var actions = map[string]*actionDefinition{
 			}
 
 			if len(args) >= 4 {
-				if args[3].valueType == Variable {
+				if isVariableArgument(args[3]) {
 					params["WFContactEmails"] = argumentValue(args, 3)
 				} else {
 					params["WFContactEmails"] = contactValue(emailAddress, []actionArgument{args[3]})
@@ -447,6 +451,20 @@ var actions = map[string]*actionDefinition{
 			subcategory: "Files & Folders",
 		},
 		identifier: "file.label",
+		decomp: func(action *ShortcutAction) (arguments []string) {
+			arguments = []string{decompValue(action.WFWorkflowActionParameters["WFInput"])}
+			var stored = action.WFWorkflowActionParameters["WFLabelColorNumber"]
+			for color, number := range fileLabelsMap {
+				if fmt.Sprint(stored) == fmt.Sprint(number) {
+					return append(arguments, fmt.Sprintf("\"%s\"", color))
+				}
+			}
+			if isReferenceOrText(stored) {
+				return append(arguments, decompValue(stored))
+			}
+			// Red is what Shortcuts shows when no color was picked.
+			return append(arguments, `"red"`)
+		},
 		parameters: []parameterDefinition{
 			{
 				name:      "file",
@@ -465,10 +483,16 @@ var actions = map[string]*actionDefinition{
 				return map[string]any{}
 			}
 
-			var color = strings.ToLower(getArgValue(args[1]).(string))
+			// A color held in a variable or asked for each time has no number to look up, so it's passed through as it is.
+			var color, isText = getArgValue(args[1]).(string)
+			if !isText {
+				return map[string]any{
+					"WFLabelColorNumber": variableValue(args[1].value.(varValue)),
+				}
+			}
 
 			return map[string]any{
-				"WFLabelColorNumber": fileLabelsMap[color],
+				"WFLabelColorNumber": fileLabelsMap[strings.ToLower(color)],
 			}
 		},
 	},
@@ -526,6 +550,12 @@ var actions = map[string]*actionDefinition{
 				validType:    Bool,
 				defaultValue: false,
 				optional:     true,
+				decomp: func(action *ShortcutAction) string {
+					if action.WFWorkflowActionParameters["WFGetTextFromPDFTextType"] == "Rich Text" {
+						return "true"
+					}
+					return ""
+				},
 			},
 			{
 				name:         "combinePages",
@@ -553,7 +583,7 @@ var actions = map[string]*actionDefinition{
 			}
 
 			if len(args) > 1 {
-				var richText = getArgValue(args[1]).(bool)
+				var richText, _ = getArgValue(args[1]).(bool)
 				if richText {
 					return map[string]any{
 						"WFGetTextFromPDFTextType": "Rich Text",
@@ -593,17 +623,7 @@ var actions = map[string]*actionDefinition{
 				optional:     true,
 			},
 		},
-		check: func(args []actionArgument, _ *actionDefinition) {
-			var textArg = args[1]
-			if textArg.valueType == Variable {
-				args[1] = actionArgument{
-					valueType: String,
-					value:     fmt.Sprintf("^{%s}", textArg.value),
-				}
-			} else {
-				args[1].value = fmt.Sprintf("^%s", textArg.value)
-			}
-		},
+		// The text used to get a "^" in front, which matches only at the very start, so this said no to text in the middle.
 	},
 	"getFileFromFolder": {
 		doc: selfDoc{
@@ -634,6 +654,9 @@ var actions = map[string]*actionDefinition{
 		appendParamsFunc: func(args []actionArgument) map[string]any {
 			if len(args) == 0 {
 				return map[string]any{}
+			}
+			if _, isText := getArgValue(args[0]).(string); !isText {
+				parserError("The folder has to be written out. Shortcuts can't take a variable here.")
 			}
 			var folderPath = getArgValue(args[0])
 			var pathParts = strings.Split(folderPath.(string), "/")
@@ -760,7 +783,20 @@ var actions = map[string]*actionDefinition{
 				"WFURL":               urlItems,
 			}
 		},
-		decomp: decompInfiniteURLAction,
+		decomp: func(action *ShortcutAction) (arguments []string) {
+			// The compiler writes a list here, and Shortcuts a single link.
+			switch links := action.WFWorkflowActionParameters["WFURL"].(type) {
+			case nil:
+				return []string{`""`}
+			case []interface{}:
+				for _, link := range links {
+					arguments = append(arguments, decompValue(link))
+				}
+			default:
+				arguments = []string{decompValue(links)}
+			}
+			return
+		},
 	},
 	"prompt": {
 		doc: selfDoc{
@@ -1087,30 +1123,30 @@ var actions = map[string]*actionDefinition{
 				}
 			}
 
-			if args[0].valueType == Variable {
-				params["WFSecondaryAppIdentifier"] = argumentValue(args, 0)
+			if args[1].valueType == Variable {
+				params["WFSecondaryAppIdentifier"] = argumentValue(args, 1)
 			} else {
 				params["WFSecondaryAppIdentifier"] = map[string]any{
-					"BundleIdentifier": argumentValue(args, 0),
+					"BundleIdentifier": argumentValue(args, 1),
 				}
 			}
 
 			return params
 		},
 		decomp: func(action *ShortcutAction) (arguments []string) {
-			var splitRatio = decompValue(action.WFWorkflowActionParameters["WFAppRatio"])
-
-			var ratio = "half"
-			switch splitRatio {
-			case "½ + ½":
-				ratio = "half"
-			case "⅓ + ⅔":
-				ratio = "thirdByTwo"
+			for _, key := range []string{"WFPrimaryAppIdentifier", "WFSecondaryAppIdentifier"} {
+				var app = decompAppAction(key, action)
+				if len(app) == 0 {
+					app = []string{`""`}
+				}
+				arguments = append(arguments, app[0])
 			}
-
-			arguments = append(arguments, fmt.Sprintf("\"%s\"", ratio))
-			arguments = append(arguments, decompAppAction("WFPrimaryAppIdentifier", action)...)
-			arguments = append(arguments, decompAppAction("WFSecondaryAppIdentifier", action)...)
+			var ratio = action.WFWorkflowActionParameters["WFAppRatio"]
+			if ratio == "⅓ + ⅔" {
+				arguments = append(arguments, `"thirdByTwo"`)
+			} else if isReferenceOrText(ratio) {
+				arguments = append(arguments, decompValue(ratio))
+			}
 
 			return
 		},
@@ -1139,9 +1175,14 @@ var actions = map[string]*actionDefinition{
 		decomp: func(action *ShortcutAction) (arguments []string) {
 			// Only the shape runSelf itself writes can be read back; anything else just has no argument to show.
 			if workflow, isMap := action.WFWorkflowActionParameters["target"].(map[string]interface{}); isMap {
-				if title, hasTitle := workflow["title"].(map[string]interface{}); hasTitle {
+				if title, hasTitle := workflow["title"].(map[string]interface{}); hasTitle && title["key"] != nil {
 					arguments = append(arguments, decompValue(title["key"]))
+				} else if workflow["title"] != nil {
+					arguments = append(arguments, decompValue(workflow["title"]))
 				}
+			}
+			if len(arguments) == 0 {
+				arguments = append(arguments, `""`)
 			}
 			return
 		},
@@ -1264,15 +1305,14 @@ var actions = map[string]*actionDefinition{
 				return
 			}
 			xCallbackParams = make(map[string]any)
-			if len(args) >= 4 {
-				if args[1].value.(string) != "" || args[2].value.(string) != "" || args[3].value.(string) != "" {
+			// Any one of the three keys turns the switch on. It used to need all three to be written out, and a skipped one crashed.
+			for i := 1; i <= 3 && i < len(args); i++ {
+				if hasArgument(args[i]) {
 					xCallbackParams["WFXCallbackCustomCallbackEnabled"] = true
 				}
 			}
-			if len(args) == 5 {
-				if args[4].value.(string) != "" {
-					xCallbackParams["WFXCallbackCustomSuccessURLEnabled"] = true
-				}
+			if len(args) == 5 && hasArgument(args[4]) {
+				xCallbackParams["WFXCallbackCustomSuccessURLEnabled"] = true
 			}
 
 			return
@@ -1336,7 +1376,7 @@ var actions = map[string]*actionDefinition{
 			return
 		},
 		check: func(args []actionArgument, _ *actionDefinition) {
-			if len(args) > 1 && args[1].value != nil {
+			if len(args) > 1 && args[0].valueType == String && args[1].valueType == String {
 				var alphabetic = []string{"Title", "App Name", "Name", "Random"}
 				var numeric = []string{"Width", "Height", "X Position", "Y Position", "Window Index"}
 				var sortBy = getArgValue(args[0]).(string)
@@ -1384,6 +1424,7 @@ var actions = map[string]*actionDefinition{
 			{
 				name:      "unit",
 				validType: String,
+				literal:   true,
 			},
 		},
 		check: func(args []actionArgument, _ *actionDefinition) {
@@ -1449,6 +1490,7 @@ var actions = map[string]*actionDefinition{
 			{
 				name:      "unit",
 				validType: String,
+				literal:   true,
 			},
 		},
 		check: func(args []actionArgument, _ *actionDefinition) {
@@ -1527,11 +1569,11 @@ var actions = map[string]*actionDefinition{
 
 			if len(args) > 2 {
 				var photo string
-				var image = getArgValue(args[2])
-				if reflect.TypeOf(image).Kind() != reflect.String && args[2].valueType == Variable {
+				var text, isText = getArgValue(args[2]).(string)
+				if args[2].valueType == Variable && !isText {
 					photo = fmt.Sprintf("{%s}", makeVariableReferenceString(args[2].value.(varValue)))
 				} else {
-					photo = getArgValue(args[2]).(string)
+					photo = text
 				}
 
 				if photo != "" {
@@ -1608,7 +1650,10 @@ var actions = map[string]*actionDefinition{
 			},
 		},
 		check: func(args []actionArgument, _ *actionDefinition) {
-			var contactDetail = args[1].value.(string)
+			var contactDetail, isText = args[1].value.(string)
+			if !isText {
+				parserError("The contact detail to update can't be a variable, because each detail is stored under its own name. Write it out, like \"Notes\".")
+			}
 			var contactDetailKey = strings.ReplaceAll(contactDetail, " ", "")
 			currentAction.definition.parameters[2].key = "WFContactContentItem" + contactDetailKey
 		},
@@ -2240,6 +2285,91 @@ type contentKit string
 var emailAddress contentKit = "emailaddress"
 var phoneNumber contentKit = "phonenumber"
 
+var onlyVariableRegex = regexp.MustCompile(`^\{[^{}]+}$`)
+
+// isVariableArgument reports whether an argument is one variable and nothing else, written as name or as "{name}".
+func isVariableArgument(arg actionArgument) bool {
+	if arg.valueType == Variable {
+		return true
+	}
+	var text, isText = arg.value.(string)
+
+	return isText && arg.valueType == String && onlyVariableRegex.MatchString(text)
+}
+
+// hasArgument reports whether an argument was given and isn't empty.
+func hasArgument(arg actionArgument) bool {
+	return arg.valueType != Nil && arg.value != nil && arg.value != ""
+}
+
+// checkContactRows stops what Shortcuts can't store in a phone number or email field. It holds typed rows, written
+// exactly as they are (braces and all), or one variable on its own.
+func checkContactRows(args []actionArgument, what string) {
+	for _, arg := range args {
+		if isVariableArgument(arg) {
+			if len(args) > 1 {
+				parserError(fmt.Sprintf("Shortcuts only allows one variable for %s, with nothing else next to it.", what))
+			}
+			continue
+		}
+		if text, isText := arg.value.(string); isText && arg.valueType == String && collectInlineVarRegex.MatchString(text) {
+			parserError(fmt.Sprintf("A variable can't sit inside other text in %s. Put the whole thing in a variable first, then use that variable here.", what))
+		}
+	}
+}
+
+// isReferenceOrText reports whether a stored value is a variable or text with variables in it, not plain data.
+func isReferenceOrText(value any) bool {
+	var stored, isMap = value.(map[string]interface{})
+	if !isMap {
+		return false
+	}
+
+	return stored["WFSerializationType"] == "WFTextTokenAttachment" || stored["WFSerializationType"] == "WFTextTokenString"
+}
+
+// decompNewContact writes every field, because the phone number and email are stored as rows and not under one plain key.
+func decompNewContact(action *ShortcutAction) (arguments []string) {
+	var params = action.WFWorkflowActionParameters
+	var text = func(key string) string {
+		if value := params[key]; value != nil {
+			return decompValue(value)
+		}
+		return `""`
+	}
+	var row = func(key string, kind contentKit) string {
+		var stored, isMap = params[key].(map[string]interface{})
+		if !isMap {
+			return text(key)
+		}
+		if isReferenceOrText(stored) {
+			return decompValue(stored)
+		}
+		var rows []string
+		if inner, hasValue := stored["Value"].(map[string]interface{}); hasValue && inner["WFContactFieldValues"] != nil {
+			rows = decompContactValue(action, key, kind)
+		}
+		if len(rows) == 0 {
+			return `""`
+		}
+		if len(rows) > 1 {
+			insertCodeComment(fmt.Sprintf("TODO: Only the first of these %d fits in newContact(): %s", len(rows), strings.Join(rows, ", ")))
+		}
+		return rows[0]
+	}
+
+	arguments = []string{
+		text("WFContactFirstName"), text("WFContactLastName"),
+		row("WFContactPhoneNumbers", phoneNumber), row("WFContactEmails", emailAddress),
+		text("WFContactCompany"), text("WFContactNotes"),
+	}
+	if prompt := params["ShowWhenRun"]; prompt != nil && prompt != false {
+		arguments = append(arguments, decompValue(prompt))
+	}
+
+	return
+}
+
 func contactValue(contentKit contentKit, args []actionArgument) map[string]any {
 	var contactValues []map[string]any
 	var entryType int
@@ -2311,7 +2441,7 @@ func textParts(args []actionArgument) map[string]any {
 
 	// The separator is optional and defaults to a new line, so it is not in args when it was left out.
 	var separator any = "\n"
-	if len(args) > 1 {
+	if len(args) > 1 && args[1].valueType != Nil {
 		separator = getArgValue(args[1])
 	}
 	switch {
@@ -2319,7 +2449,7 @@ func textParts(args []actionArgument) map[string]any {
 		data["WFTextSeparator"] = "Spaces"
 	case separator == "\n":
 		data["WFTextSeparator"] = "New Lines"
-	case separator == "" && currentAction.identifier == "text.split":
+	case separator == "" && currentAction.identifier == "splitText":
 		data["WFTextSeparator"] = "Every Character"
 	default:
 		data["WFTextSeparator"] = "Custom"
@@ -2330,11 +2460,11 @@ func textParts(args []actionArgument) map[string]any {
 }
 
 func decompReferenceValue(paramValue any) string {
-	if isReferenceValue(paramValue) {
-		return decompValue(paramValue)
+	if text, isText := paramValue.(string); isText {
+		return text
 	}
 
-	return paramValue.(string)
+	return decompValue(paramValue)
 }
 
 func decompTextParts(action *ShortcutAction) (arguments []string) {
@@ -2345,13 +2475,17 @@ func decompTextParts(action *ShortcutAction) (arguments []string) {
 	if action.WFWorkflowActionParameters["WFTextSeparator"] != nil {
 		glue = decompReferenceValue(action.WFWorkflowActionParameters["WFTextSeparator"])
 	}
+	// A separator held in a variable. In quotes its name would become the separator.
+	if custom := action.WFWorkflowActionParameters["WFTextCustomSeparator"]; isReferenceOrText(custom) {
+		return append(arguments, decompValue(custom))
+	}
 	if action.WFWorkflowActionParameters["WFTextCustomSeparator"] != nil {
 		glue = decompReferenceValue(action.WFWorkflowActionParameters["WFTextCustomSeparator"])
 		hasCustomSeparator = true
 	}
 
 	if glue != "" || hasCustomSeparator {
-		arguments = append(arguments, fmt.Sprintf("\"%s\"", glueToChar(glue)))
+		arguments = append(arguments, fmt.Sprintf("\"%s\"", escapeString(glueToChar(glue))))
 	}
 
 	return
@@ -2414,7 +2548,7 @@ func makeAppIds() {
 
 func apps(args []actionArgument) (apps []map[string]any) {
 	for _, arg := range args {
-		if arg.valueType != Variable {
+		if arg.valueType != Variable && arg.valueType != Nil {
 			apps = append(apps, map[string]any{
 				"BundleIdentifier": arg.value,
 				"TeamIdentifier":   "0000000000",
@@ -2444,7 +2578,7 @@ func replaceAppID(id string) string {
 func replaceAppIDs(args []actionArgument, _ *actionDefinition) {
 	if len(args) >= 1 {
 		for a := range args {
-			if args[a].valueType == Variable {
+			if args[a].valueType == Variable || args[a].valueType == Nil {
 				continue
 			}
 
@@ -2455,7 +2589,7 @@ func replaceAppIDs(args []actionArgument, _ *actionDefinition) {
 }
 
 func makeAllAppsAction(args []actionArgument) (params map[string]any) {
-	if len(args) == 0 {
+	if len(args) == 0 || args[0].valueType == Nil {
 		return map[string]any{}
 	}
 
@@ -2494,12 +2628,15 @@ func decompAppAction(key string, action *ShortcutAction) (arguments []string) {
 		case reflect.String:
 			return append(arguments, decompValue(action.WFWorkflowActionParameters[key]))
 		case reflect.Map:
-			for key, bundle := range action.WFWorkflowActionParameters[key].(map[string]interface{}) {
-				if key == "BundleIdentifier" {
-					arguments = append(arguments, fmt.Sprintf("\"%s\"", bundle))
-				}
+			var app = action.WFWorkflowActionParameters[key].(map[string]interface{})
+			if isReferenceOrText(app) {
+				return append(arguments, decompValue(app))
 			}
-		case reflect.Array:
+			if bundle, found := app["BundleIdentifier"]; found {
+				arguments = append(arguments, decompValue(bundle))
+			}
+		// A list read from a shortcut is a slice, never a fixed-size array, so an "except" list stopped the import.
+		case reflect.Array, reflect.Slice:
 			for _, app := range action.WFWorkflowActionParameters[key].([]interface{}) {
 				var bundleIdentifer = app.(map[string]interface{})["BundleIdentifier"]
 				arguments = append(arguments, fmt.Sprintf("\"%s\"", bundleIdentifer))

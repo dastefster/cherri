@@ -4,7 +4,10 @@
 
 package main
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // Craft (com.lukilabs.lukiapp) actions, read from device exports of every action. Shortcuts only writes a
 // parameter that was touched, and the exports had no Craft content to point the pickers at, so only parameters
@@ -68,9 +71,17 @@ func init() {
 			{name: "number", validType: Integer, literal: true, optional: true},
 		},
 	)
+	actions["craftGetBlocks"].decomp = func(action *ShortcutAction) (arguments []string) {
+		var number = action.WFWorkflowActionParameters["number"]
+		if number == nil || number == "" {
+			return
+		}
+
+		return []string{strings.Trim(decompValue(number), "\"")}
+	}
 	actions["craftGetBlocks"].appendParamsFunc = func(args []actionArgument) map[string]any {
 		var params = make(map[string]any)
-		if len(args) == 0 {
+		if len(args) == 0 || args[0].valueType == Nil {
 			return params
 		}
 

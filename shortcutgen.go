@@ -504,7 +504,8 @@ var inlineVariables []inlineVariable
 var varIndex []attachmentVariable
 
 func attachmentValues(str string) any {
-	if !strings.ContainsAny(str, "{}") {
+	// A brace on its own, like the one in ":}", is just text. It used to blank the whole text.
+	if !collectInlineVarRegex.MatchString(str) {
 		return str
 	}
 

@@ -47,8 +47,18 @@ func pythonistaRunParameters(source parameterDefinition) []parameterDefinition {
 		{
 			name:      "arguments",
 			validType: Arr,
-			literal:   true,
-			optional:  true,
+			decomp: func(action *ShortcutAction) string {
+				var stored = action.WFWorkflowActionParameters["scriptArguments"]
+				if stored == nil {
+					return ""
+				}
+				if _, isList := stored.([]interface{}); !isList {
+					stored = []interface{}{stored}
+				}
+				return decompTextList(stored.([]interface{}))
+			},
+			literal:  true,
+			optional: true,
 		},
 		{
 			name:      "inputFiles",
@@ -78,6 +88,20 @@ func pythonistaRunParameters(source parameterDefinition) []parameterDefinition {
 			optional:     true,
 		},
 	}
+}
+
+// decompTextList writes a list of texts. Every item has to be quoted, so a variable on its own becomes "{name}".
+func decompTextList(items []interface{}) string {
+	var written []string
+	for _, item := range items {
+		var text = decompValue(item)
+		if !strings.HasPrefix(text, "\"") {
+			text = "\"{" + text + "}\""
+		}
+		written = append(written, text)
+	}
+
+	return "[" + strings.Join(written, ", ") + "]"
 }
 
 // pythonistaScriptPath builds the Script value. A variable is written as an attachment, and Ask Each Time
@@ -178,6 +202,9 @@ func init() {
 		parameters: pythonistaRunParameters(parameterDefinition{
 			name:      "script",
 			validType: String,
+			decomp: func(action *ShortcutAction) string {
+				return decompValue(action.WFWorkflowActionParameters["scriptPath"])
+			},
 		}),
 		check: func(args []actionArgument, _ *actionDefinition) {
 			if len(args) > pythonistaRunArgScript && args[pythonistaRunArgScript].valueType == String &&
@@ -206,6 +233,13 @@ func init() {
 		parameters: pythonistaRunParameters(parameterDefinition{
 			name:      "source",
 			validType: String,
+			decomp: func(action *ShortcutAction) string {
+				var source = action.WFWorkflowActionParameters["inlineScriptSource"]
+				if text, isText := source.(string); isText {
+					return rawString(text)
+				}
+				return decompValue(source)
+			},
 		}),
 		appendParams: map[string]any{
 			"isInlineScript": true,

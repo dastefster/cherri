@@ -425,6 +425,10 @@ func decompileActions() {
 		case "is.workflow.actions.dictionary":
 			decompDictionary(&action)
 		case "is.workflow.actions.math":
+			if action.WFWorkflowActionParameters["WFMathOperation"] == "…" {
+				decompAction(&action)
+				continue
+			}
 			decompBasicExpression(&action)
 		case "is.workflow.actions.calculateexpression":
 			decompExpression(&action)
@@ -440,8 +444,9 @@ func decompileActions() {
 			decompMenu(&action)
 		case "is.workflow.actions.getvalueforkey":
 			var dictionaryKey = action.WFWorkflowActionParameters["WFDictionaryKey"]
-			if dictionaryKey != nil && action.WFWorkflowActionParameters[UUID] != nil &&
-				!slices.Contains(constUUIDs, action.WFWorkflowActionParameters[UUID].(string)) {
+			// Only a variable can hold @d['key']. A constant of it doesn't compile, so anything else keeps the action.
+			if uuid, hasUUID := action.WFWorkflowActionParameters[UUID].(string); dictionaryKey != nil && hasUUID &&
+				!slices.Contains(constUUIDs, uuid) && slices.Contains(varUUIDs, uuid) && readsOutputNext(uuid) {
 				decompDictionaryGetValue(&action)
 				continue
 			}
@@ -479,7 +484,8 @@ func readsOutputNext(uuid string) bool {
 	var wfInput WFInput
 	mapToStruct(next.WFWorkflowActionParameters["WFInput"], &wfInput)
 
-	return wfInput.Value.OutputUUID == uuid
+	// With a property or type picked on it (Name of File), the variable holds that and not the action's whole output.
+	return wfInput.Value.OutputUUID == uuid && len(wfInput.Value.Aggrandizements) == 0
 }
 
 // nameVariableInput gives an output that a Set Variable reads a constant of its own, so the Set Variable can refer
@@ -556,15 +562,45 @@ var decompilingText = false
 func decompTextValue(action *ShortcutAction) {
 	decompilingText = true
 	currentVariableValue = fmt.Sprintf("\"%s\"", decompTextContents(action.WFWorkflowActionParameters["WFTextActionText"]))
-	if endsBranch() && !hasNamedOutput(action) {
+	if text, isPlain := action.WFWorkflowActionParameters["WFTextActionText"].(string); isPlain && collectInlineVarRegex.MatchString(text) {
+		currentVariableValue = rawString(text)
+	}
+	if (endsBranch() && !hasNamedOutput(action)) || isUnreadOutput(action) {
 		// The last action of a branch is that branch's result, even though nothing reads it by name. Dropping it
-		// as an unused literal would leave the branch (and the If/Menu result) empty.
+		// as an unused literal would leave the branch (and the If/Menu result) empty. The last action of a shortcut
+		// is the shortcut's result the same way, and text dropped anywhere else ended up in the next variable.
 		newCodeLine(fmt.Sprintf("text(%s)\n", currentVariableValue))
 		currentVariableValue = ""
 	} else {
 		checkConstantLiteral(action)
 	}
 	decompilingText = false
+}
+
+// isUnreadOutput reports whether nothing later in the shortcut reads this action's output.
+func isUnreadOutput(action *ShortcutAction) bool {
+	var actionUUID, found = action.WFWorkflowActionParameters[UUID].(string)
+	if !found {
+		return true
+	}
+
+	return !hasNamedOutput(action) && !slices.Contains(varUUIDs, actionUUID)
+}
+
+// keepUnreadOutput writes a number, dictionary or calculation nothing reads as a constant, so it isn't dropped and
+// doesn't end up in the next variable.
+func keepUnreadOutput(action *ShortcutAction) bool {
+	if !isUnreadOutput(action) {
+		return false
+	}
+	if currentVariableValue != "" && currentVariableValue != "nil" {
+		var uuid = fmt.Sprintf("unread-%d", actionIndex)
+		mapUUID(uuid, "Output")
+		newCodeLine(fmt.Sprintf("const %s = %s\n", uuids[uuid], currentVariableValue))
+	}
+	currentVariableValue = ""
+
+	return true
 }
 
 // endsBranch reports whether the current action is the last one before a control flow part or end.
@@ -664,7 +700,9 @@ func decompNumberValue(action *ShortcutAction) (nonLiteral bool) {
 	}
 
 	currentVariableValue = decompValue(number)
-	checkConstantLiteral(action)
+	if !keepUnreadOutput(action) {
+		checkConstantLiteral(action)
+	}
 
 	return
 }
@@ -687,7 +725,9 @@ func decompBasicExpression(action *ShortcutAction) {
 	var varRegex = regexp.MustCompile(`{(.*?)}`)
 	currentVariableValue = varRegex.ReplaceAllString(expression, "$1")
 
-	checkConstantLiteral(action)
+	if !keepUnreadOutput(action) {
+		checkConstantLiteral(action)
+	}
 }
 
 func decompExpression(action *ShortcutAction) {
@@ -704,7 +744,9 @@ func decompExpression(action *ShortcutAction) {
 	var varRegex = regexp.MustCompile(`{(.*?)}`)
 	currentVariableValue = varRegex.ReplaceAllString(expression, "$1")
 
-	checkConstantLiteral(action)
+	if !keepUnreadOutput(action) {
+		checkConstantLiteral(action)
+	}
 }
 
 func decompVariable(action *ShortcutAction) {
@@ -1134,7 +1176,9 @@ func decompDictionary(action *ShortcutAction) {
 
 	currentVariableValue = decompDictionaryValue(params.WFItems.Value.WFDictionaryFieldValueItems)
 
-	checkConstantLiteral(action)
+	if !keepUnreadOutput(action) {
+		checkConstantLiteral(action)
+	}
 }
 
 func decompDictionaryValue(items []WFDictionaryFieldValueItem) string {
@@ -1242,25 +1286,64 @@ func decompValue(value any) string {
 	case reflect.Map:
 		return decompValueObject(value.(map[string]interface{}))
 	case reflect.String:
+		// Braces in plain text are only text, and in double quotes they would be read as a variable.
+		if text := value.(string); !decompilingDictionary && !decompilingText && collectInlineVarRegex.MatchString(text) {
+			return rawString(text)
+		}
 		return fmt.Sprintf("\"%s\"", escapeString(value.(string)))
+	case reflect.Slice:
+		var items []string
+		if list, isList := value.([]interface{}); isList {
+			for _, item := range list {
+				items = append(items, decompValue(item))
+			}
+		}
+		return "[" + strings.Join(items, ", ") + "]"
 	default:
 		return fmt.Sprintf("%v", value)
 	}
 }
 
-func escapeString(value string) string {
-	var escapes = map[string]string{
-		"\n": "\\n",
-		"\t": "\\t",
-		"\r": "\\r",
-		"\"": `\"`,
-	}
-	for chr, e := range escapes {
-		value = strings.ReplaceAll(value, chr, e)
+// decompQuantity writes an amount with a unit, like qty(5, "min").
+func decompQuantity(value map[string]interface{}) (quantity string, found bool) {
+	var unit, hasUnit = value["Unit"].(string)
+	if !hasUnit || value["Magnitude"] == nil {
+		return "", false
 	}
 
-	return value
+	var magnitude = strings.Trim(decompValue(value["Magnitude"]), "\"")
+	if magnitude == "" {
+		magnitude = "0"
+	}
+
+	return fmt.Sprintf("qty(%s, \"%s\")", magnitude, unit), true
 }
+
+// decompColor writes a stored color, like color(1.0, 0.0, 0.0, 1.0). A part that is zero is not stored at all.
+func decompColor(value map[string]interface{}) string {
+	var parts []string
+	for _, key := range []string{"redComponent", "greenComponent", "blueComponent", "alphaComponent"} {
+		var number, convErr = strconv.ParseFloat(fmt.Sprint(value[key]), 64)
+		if convErr != nil {
+			number = 0
+		}
+		var part = strconv.FormatFloat(number, 'f', -1, 64)
+		if !strings.Contains(part, ".") {
+			part += ".0"
+		}
+		parts = append(parts, part)
+	}
+
+	return "color(" + strings.Join(parts, ", ") + ")"
+}
+
+func escapeString(value string) string {
+	return stringEscapes.Replace(value)
+}
+
+// All in one pass, backslash included. A backslash that was in the text came back as the start of an escape, so text
+// holding \" broke the imported code, and a typed \n turned into a line break.
+var stringEscapes = strings.NewReplacer("\\", "\\\\", "\n", "\\n", "\t", "\\t", "\r", "\\r", "\"", "\\\"")
 
 func decompValueObject(value map[string]interface{}) string {
 	if v, found := value["Value"]; found {
@@ -1283,10 +1366,21 @@ func decompValueObject(value map[string]interface{}) string {
 		return decompDictionaryValue(items)
 	}
 
+	if value["WFColorRepresentationType"] != nil {
+		return decompColor(value)
+	}
+	if quantity, isQuantity := decompQuantity(value); isQuantity {
+		return quantity
+	}
+
 	switch value["Type"] {
 	case "Variable":
-		if _, found := value["VariableName"]; found {
-			return decompVariableReference(value["VariableName"].(string))
+		if name, found := value["VariableName"].(string); found {
+			// A key, property or "as Type" picked on the variable comes along further down, the same way it does for an action's output.
+			if extras, _ := value["Aggrandizements"].([]interface{}); len(extras) > 0 {
+				break
+			}
+			return decompVariableReference(name)
 		}
 
 		var variableValue = value["Variable"].(map[string]interface{})
@@ -1413,8 +1507,8 @@ func decompAggrandizements(reference *string, aggrs []Aggrandizement) {
 	for _, aggr := range aggrs {
 		switch aggr.Type {
 		case "WFCoercionVariableAggrandizement":
-			if _, found := revContentItems[aggr.CoercionItemClass]; found {
-				coerce = revContentItems[coerce]
+			if name, found := revContentItems[aggr.CoercionItemClass]; found {
+				coerce = name
 			}
 		case "WFDictionaryValueVariableAggrandizement":
 			index = aggr.DictionaryKey
@@ -1426,7 +1520,7 @@ func decompAggrandizements(reference *string, aggrs []Aggrandizement) {
 	if index != "" {
 		*reference = fmt.Sprintf("%s['%s']", *reference, index)
 	}
-	if index != "" && coerce != "" {
+	if coerce != "" {
 		*reference = fmt.Sprintf("%s.%s", *reference, coerce)
 	}
 }
@@ -1498,6 +1592,10 @@ func makeActionCallCode(action *ShortcutAction) string {
 		return keptAsRaw(action, "Cherri can't write this action's filter yet")
 	}
 
+	for _, picked := range pickedByHand(action) {
+		insertCodeComment(fmt.Sprintf("TODO: \"%s\" was picked in %s(). Pick it again in Shortcuts after you export, because code can't keep it.", picked, matchedIdentifier))
+	}
+
 	actionCallCode.WriteString(fmt.Sprintf("%s(", matchedIdentifier))
 
 	if matchedAction.decomp != nil {
@@ -1512,6 +1610,36 @@ func makeActionCallCode(action *ShortcutAction) string {
 	actionCallCode.WriteString(")")
 
 	return actionCallCode.String()
+}
+
+// pickedByHand names the folders and places chosen in an action's own picker, which an import can't write as code.
+// They used to go missing without a word, so a file was looked for in the Shortcuts folder and directions went nowhere.
+func pickedByHand(action *ShortcutAction) (names []string) {
+	for _, value := range action.WFWorkflowActionParameters {
+		var picked, isMap = value.(map[string]interface{})
+		if !isMap || isTypedShortcutValue(picked) {
+			continue
+		}
+		var name string
+		if picked["fileLocation"] != nil {
+			name, _ = picked["displayName"].(string)
+			// The Shortcuts folder is where a file is looked for anyway.
+			if name == "Shortcuts" {
+				continue
+			}
+		} else if picked["placemark"] != nil {
+			name, _ = picked["locationName"].(string)
+			if name == "" {
+				name = "A place"
+			}
+		}
+		if name != "" {
+			names = append(names, strings.ReplaceAll(name, "\n", " "))
+		}
+	}
+	slices.Sort(names)
+
+	return
 }
 
 // checkOutputType determines if action output is a constant or a variable.
@@ -1582,6 +1710,10 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 	// left, into the wrong parameters. Gaps are now filled with nil, which skips an optional argument.
 	var arguments = make([]string, len(matchedAction.parameters))
 	for i, param := range matchedAction.parameters {
+		if param.decomp != nil {
+			arguments[i] = param.decomp(action)
+			continue
+		}
 		if param.key == "" {
 			continue
 		}
@@ -1595,13 +1727,21 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 			if operation, hasOperation := action.WFWorkflowActionParameters["operation"]; hasOperation && operation == "turn" && param.validType == Bool && param.key == "state" {
 				argValue = "true"
 			}
+			// Airplane Mode, Wi-Fi and the like do the same with theirs: "Turn On" is what the action starts on.
+			if param.validType == Bool && param.key == "OnValue" {
+				argValue = "true"
+			}
 		}
 
 		switch param.validType {
 		case Variable:
 			// Shortcuts writes an action's input or chosen shortcut as an empty value when nothing is set. That decompiled to "", which is text and never compiles for a variable parameter, so the whole import failed to compile.
-			if argValue == `""` {
+			if argValue == `""` || argValue == "[]" {
 				argValue = "nil"
+			}
+		case RawString:
+			if text, isText := action.WFWorkflowActionParameters[param.key].(string); isText {
+				argValue = rawString(text)
 			}
 		case Integer:
 			if startsWith(Ask, argValue) {
@@ -1622,8 +1762,9 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 		arguments[i] = argValue
 	}
 
+	// A required argument has to be there even when nothing was picked for it, or the code won't compile.
 	var last = len(arguments) - 1
-	for last >= 0 && arguments[last] == "" {
+	for last >= 0 && arguments[last] == "" && (matchedAction.parameters[last].optional || matchedAction.parameters[last].defaultValue != nil || matchedAction.parameters[last].infinite) {
 		last--
 	}
 	for i := 0; i <= last; i++ {
@@ -1635,10 +1776,19 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 	actionCallCode.WriteString(strings.Join(arguments[:last+1], ", "))
 }
 
+// rawString writes text in single quotes, which keeps braces and backslashes as they are.
+func rawString(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", "\\'") + "'"
+}
+
 func makeDefaultValue(param parameterDefinition) string {
 	if param.defaultValue != nil {
 		if reflect.TypeOf(param.defaultValue).Kind() == reflect.String {
-			return fmt.Sprintf("\"%s\"", param.defaultValue)
+			return fmt.Sprintf("\"%s\"", escapeString(param.defaultValue.(string)))
+		}
+		// An amount or a color. Leaving it out means the same thing.
+		if reflect.TypeOf(param.defaultValue).Kind() == reflect.Slice {
+			return ""
 		}
 
 		return fmt.Sprintf("%v", param.defaultValue)
@@ -1716,9 +1866,20 @@ func processRawParameters(params map[string]any) map[string]any {
 				continue
 			}
 
+			// Anything else Shortcuts stores in a shape of its own, like an amount with a unit or a contact, is kept whole.
+			if isPlainStoredValue(value.(map[string]interface{})) {
+				processed[key] = value
+				continue
+			}
+
 			decompilingDictionary = true
-			processed[key] = decompValueObject(value.(map[string]interface{}))
+			var reference = decompValueObject(value.(map[string]interface{}))
 			decompilingDictionary = false
+			// A variable on its own needs the ${} form. Written bare, it compiled as the text "@name" instead of the variable.
+			if isReferenceValue(value) && reference != "" {
+				reference = fmt.Sprintf("${%s}", reference)
+			}
+			processed[key] = reference
 			continue
 		}
 
@@ -1726,6 +1887,39 @@ func processRawParameters(params map[string]any) map[string]any {
 	}
 
 	return processed
+}
+
+// isPlainStoredValue reports whether a value is one of Shortcuts' own shapes, other than text, a variable or a dictionary,
+// with no variable inside it. Those can be written into a raw action exactly as they are.
+func isPlainStoredValue(value map[string]any) bool {
+	var kind, _ = value["WFSerializationType"].(string)
+	switch kind {
+	case "", "WFTextTokenAttachment", "WFTextTokenString", "WFDictionaryFieldValue", "WFArrayParameterState":
+		return false
+	}
+
+	return !holdsVariable(value)
+}
+
+func holdsVariable(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		if v["OutputUUID"] != nil || v["VariableName"] != nil {
+			return true
+		}
+		if kind, _ := v["Type"].(string); kind == Ask || kind == globals[ShortcutInput].variableType {
+			return true
+		}
+		for _, item := range v {
+			if holdsVariable(item) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, holdsVariable)
+	}
+
+	return false
 }
 
 // wrappedDictionaryItems returns the items of a dictionary field value, whether Shortcuts wrote it with the items one
@@ -1787,7 +1981,13 @@ func matchAction(action *ShortcutAction) (name string, definition actionDefiniti
 				return focusName, *focusAction
 			}
 		}
+		if exact, loaded := actions[lookalikeName(action)]; loaded {
+			return lookalikeName(action), *exact
+		}
 		if splitActions, found := identifierMap[strings.ToLower(lookup)]; found {
+			if toggle, found := toggleAmong(splitActions, action.WFWorkflowActionParameters); found {
+				return toggle.identifier, *toggle.definition
+			}
 			matchSplitAction(&splitActions, action.WFWorkflowActionParameters, &name, &definition)
 			if name != "run" && name != "runSelf" {
 				return
@@ -1824,6 +2024,107 @@ func matchAction(action *ShortcutAction) (name string, definition actionDefiniti
 		return
 	}
 	return
+}
+
+// toggleAmong finds the toggle among a setting's actions. Shortcuts leaves the old on or off value behind when an action
+// is switched to Toggle, which counted as much as the switch itself, so Toggle Airplane Mode came back as Set Airplane Mode.
+func toggleAmong(splitActions []actionValue, params map[string]any) (toggle actionValue, found bool) {
+	if operation, _ := params["operation"].(string); !strings.EqualFold(operation, "toggle") {
+		return
+	}
+	for _, candidate := range splitActions {
+		if operation, _ := candidate.definition.appendParams["operation"].(string); strings.EqualFold(operation, "toggle") {
+			if found {
+				return toggle, false
+			}
+			toggle, found = candidate, true
+		}
+	}
+
+	return
+}
+
+// lookalikeName picks between actions that share an identifier and differ by a setting Shortcuts leaves out when it is
+// on its default. Counting matching keys can't see a missing one, so Kill App came back as Kill All Apps, Turn Off
+// Alarm as Turn On Alarm, and Shut Down as Reboot.
+func lookalikeName(action *ShortcutAction) string {
+	var params = action.WFWorkflowActionParameters
+	var isOff = func(key string) bool {
+		var value = fmt.Sprint(params[key])
+		return value == "false" || value == "0"
+	}
+
+	switch action.WFWorkflowActionIdentifier {
+	case "is.workflow.actions.quit.app":
+		switch {
+		case params["WFQuitAppMode"] == "All Apps" && isOff("WFAskToSaveChanges"):
+			return "killAllApps"
+		case params["WFQuitAppMode"] == "All Apps":
+			return "quitAllApps"
+		case isOff("WFAskToSaveChanges"):
+			return "killApp"
+		}
+		return "quitApp"
+	case "is.workflow.actions.hide.app":
+		if params["WFHideAppMode"] == "All Apps" {
+			return "hideAllApps"
+		}
+		return "hideApp"
+	case "is.workflow.actions.reboot":
+		if params["WFShutdownMode"] == "Restart" {
+			return "reboot"
+		}
+		return "shutdown"
+	case "is.workflow.actions.giphy":
+		if isOff("WFGiphyShowPicker") {
+			return "getGifs"
+		}
+		return "searchGiphy"
+	case "is.workflow.actions.format.date":
+		switch {
+		case params["WFDateFormatStyle"] == "Custom" || params["WFTimeFormatStyle"] == "None":
+			return "formatDate"
+		case params["WFDateFormatStyle"] == "None":
+			return "formatTime"
+		}
+		return "formatTimestamp"
+	case "is.workflow.actions.location":
+		if place, isMap := params["WFLocation"].(map[string]interface{}); isMap {
+			// Shortcuts stores this plainly, and the compiler as a dictionary with that one key.
+			var wrapped = place["Value"] != nil && strings.Contains(fmt.Sprint(place), "string:isCurrentLocation")
+			if wrapped || fmt.Sprint(place["isCurrentLocation"]) == "true" || fmt.Sprint(place["isCurrentLocation"]) == "1" {
+				return "currentLocation"
+			}
+		}
+	case "com.apple.mobiletimer-framework.MobileTimerIntents.MTToggleAlarmIntent":
+		switch {
+		case strings.EqualFold(fmt.Sprint(params["operation"]), "toggle"):
+			return "toggleAlarm"
+		case isOff("state"):
+			return "turnOffAlarm"
+		}
+		return "turnOnAlarm"
+	case "com.apple.UniversalAccess.AXSettingsShortcuts.AXToggleBackgroundSoundsIntent":
+		var name = "set"
+		if params["operation"] == "toggle" {
+			name = "toggle"
+		}
+		if params["setting"] == "whenMediaIsPlaying" {
+			name += "Media"
+		}
+		return name + "BackgroundSounds"
+	case "com.apple.ShortcutsActions.SetMultitaskingModeAction":
+		if mode, isMap := params["mode"].(map[string]interface{}); isMap {
+			switch mode["identifier"] {
+			case "stageManager":
+				return "setStageManagerMultitasking"
+			case "windowedApps":
+				return "setWindowedMultitasking"
+			}
+		}
+	}
+
+	return ""
 }
 
 type actionMatch struct {

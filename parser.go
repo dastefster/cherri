@@ -271,6 +271,16 @@ func getLastAddedToken() token {
 	return tokens[len(tokens)-1]
 }
 
+// escaped reports whether the current character has a backslash in front of it that isn't itself escaped, so "a\\" ends at its last quote.
+func escaped() bool {
+	var backslashes int
+	for i := idx - 1; i >= 0 && chars[i] == '\\'; i-- {
+		backslashes++
+	}
+
+	return backslashes%2 == 1
+}
+
 func collectUntilIgnoreStrings(ch rune) string {
 	var collected strings.Builder
 	var insideString = false
@@ -280,7 +290,7 @@ func collectUntilIgnoreStrings(ch rune) string {
 		}
 		if char == '"' {
 			if insideString {
-				insideString = prev(1) == '\\'
+				insideString = escaped()
 			} else {
 				insideString = true
 			}
@@ -398,8 +408,16 @@ func collectExpressionValue(value *any) {
 		advance()
 		varRef = true
 	}
+	// Anything that isn't part of a calculation used to be read over and over without moving on, which froze the compiler.
+	if !unicode.IsLetter(char) && char != '_' {
+		parserError(fmt.Sprintf("Unexpected '%s' in a calculation", string(char)))
+	}
 	collectReference(&refType, &refValue, &until, varRef)
-	*value = fmt.Sprintf("%s{%s}", *value, refValue.(varValue).value)
+	var reference, isVariable = refValue.(varValue)
+	if !isVariable {
+		parserError("A calculation can only use numbers and variables")
+	}
+	*value = fmt.Sprintf("%s{%s}", *value, reference.value)
 }
 
 func collectValue(valueType *tokenType, value *any, until rune) {
@@ -489,7 +507,11 @@ func collectColorValue(value *any) {
 		},
 	}}
 
-	*value = collectArguments()
+	var parts = collectArguments()
+	if len(parts) != 4 || slices.ContainsFunc(parts, func(part actionArgument) bool { return part.valueType != Float }) {
+		parserError("A color needs four decimal numbers for red, green, blue and opacity, like color(1.0, 0.0, 0.0, 1.0)")
+	}
+	*value = parts
 
 	if char == ')' {
 		advance()
@@ -515,7 +537,11 @@ func collectQtyValue(value *any) {
 		},
 	}}
 
-	*value = collectArguments()
+	var quantity = collectArguments()
+	if len(quantity) != 2 || quantity[0].valueType == Nil || quantity[1].valueType == Nil {
+		parserError("A quantity needs an amount and a unit, like qty(5, \"min\")")
+	}
+	*value = quantity
 
 	if char == ')' {
 		advance()
@@ -729,7 +755,11 @@ func collectArguments() (arguments []actionArgument) {
 		if argIndex < paramsSize {
 			param = params[argIndex]
 		}
+		var start = idx
 		arguments = append(arguments, collectArgument(&argIndex, &param, &paramsSize))
+		if idx == start {
+			parserError(fmt.Sprintf("Unexpected '%s' in the arguments of %s()", string(char), currentAction.identifier))
+		}
 		argIndex++
 	}
 	return
@@ -807,6 +837,9 @@ func collectVariable(constant bool) {
 	reachable()
 
 	var identifier = collectIdentifier()
+	if identifier == "" {
+		parserError("A variable needs a name")
+	}
 	availableIdentifier(&identifier)
 
 	var valueType tokenType
@@ -1348,6 +1381,9 @@ func collectConditional() (conditional condition) {
 	var variableOneType tokenType
 	var variableOneValue any
 	collectValue(&variableOneType, &variableOneValue, ' ')
+	if _, isVariable := variableOneValue.(varValue); !isVariable {
+		parserError("The first part of a condition has to be a variable or a constant. Put the value in one first")
+	}
 	conditional.arguments = append(conditional.arguments, actionArgument{
 		valueType: variableOneType,
 		value:     variableOneValue,
@@ -1602,12 +1638,16 @@ func collectIntegerValue(valueType *tokenType, value *any) {
 	var integerString = collectInteger()
 	if *valueType == Integer {
 		var integer, convErr = strconv.Atoi(integerString)
-		handle(convErr)
+		if convErr != nil {
+			parserError(fmt.Sprintf("'%s' is not a number Cherri can read", integerString))
+		}
 
 		*value = integer
 	} else {
 		var float, floatErr = strconv.ParseFloat(integerString, 64)
-		handle(floatErr)
+		if floatErr != nil {
+			parserError(fmt.Sprintf("'%s' is not a number Cherri can read", integerString))
+		}
 
 		*value = float
 	}
@@ -1704,7 +1744,7 @@ func collectObject() string {
 	for char != -1 {
 		if char == '"' {
 			if insideString {
-				if prev(1) != '\\' {
+				if !escaped() {
 					insideString = false
 				}
 			} else {

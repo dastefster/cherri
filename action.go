@@ -48,6 +48,8 @@ type parameterDefinition struct {
 	optional     bool
 	infinite     bool
 	literal      bool
+	// decomp reads this argument back from a shortcut when it isn't stored under a plain key of its own. An empty result leaves it out.
+	decomp func(action *ShortcutAction) string
 }
 
 // actionArgument is a varValue value used to define collected argument values by the parser.
@@ -457,6 +459,10 @@ func typeCheck(param *parameterDefinition, argument *actionArgument) {
 				return
 			}
 			if argValueType == Integer && param.validType == Float {
+				return
+			}
+			// Shortcuts has no yes/no value of its own. It stores one as the number 0 or 1, so that is what an imported one is.
+			if argValueType == Integer && param.validType == Bool {
 				return
 			}
 			parserError(fmt.Sprintf("Invalid variable value %v (%s) for argument '%s' (%s).\n%s",

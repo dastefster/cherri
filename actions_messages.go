@@ -4,6 +4,8 @@
 
 package main
 
+import "fmt"
+
 // Messages (com.apple.MobileSMS) actions added in iOS 27. Every definition here was read from a device export
 // on iOS 27: Shortcuts only writes a parameter that was touched, so untouched options are omitted.
 const messagesBundleIdentifier = "com.apple.MobileSMS"
@@ -76,6 +78,18 @@ func init() {
 				name:      "tapback",
 				validType: String,
 				enum:      "messagesTapbacks",
+				decomp: func(action *ShortcutAction) string {
+					var reaction, _ = action.WFWorkflowActionParameters["reaction"].(map[string]interface{})
+					if isReferenceOrText(reaction) {
+						return decompValue(reaction)
+					}
+					for name, code := range messagesTapbackCodes {
+						if fmt.Sprint(reaction["value.substate"]) == code {
+							return fmt.Sprintf("\"%s\"", name)
+						}
+					}
+					return ""
+				},
 			},
 			{
 				name:      "message",
@@ -88,7 +102,7 @@ func init() {
 			if len(args) > 0 {
 				if args[0].valueType == Variable {
 					params["reaction"] = messagesVariableValue(args[0])
-				} else {
+				} else if args[0].valueType == String {
 					params["reaction"] = map[string]any{
 						"value.which":    "WFLinkEnumerationContentItem_com.apple.MobileSMS_Tapback",
 						"value.substate": messagesTapbackCodes[args[0].value.(string)],
@@ -123,8 +137,14 @@ func init() {
 				key:       "conversation",
 			},
 			{
-				name:         "unread",
-				validType:    Bool,
+				name:      "unread",
+				validType: Bool,
+				decomp: func(action *ShortcutAction) string {
+					if state := fmt.Sprint(action.WFWorkflowActionParameters["unreadState"]); state == "1" || state == "true" {
+						return "true"
+					}
+					return ""
+				},
 				literal:      true,
 				defaultValue: false,
 				optional:     true,
@@ -168,6 +188,15 @@ func init() {
 				validType: String,
 				enum:      "messagesInboxes",
 				literal:   true,
+				decomp: func(action *ShortcutAction) string {
+					var filter, _ = action.WFWorkflowActionParameters["filterMode"].(map[string]interface{})
+					for name, inbox := range messagesInboxes {
+						if fmt.Sprint(filter["value"]) == inbox.mode {
+							return fmt.Sprintf("\"%s\"", name)
+						}
+					}
+					return ""
+				},
 			},
 		},
 		appendParamsFunc: func(args []actionArgument) map[string]any {
