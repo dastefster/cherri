@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.44 BUILD 2026-12-25 06:55
+// v0.0.48 BUILD 2026-12-25 07:48
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -1250,6 +1250,151 @@ func TestFindNotesWhere(t *testing.T) {
 	mustCompile(t, imported)
 }
 
+// Mail's Find Messages stores its fields under other names than its menu shows.
+func TestFindEmailsWhere(t *testing.T) {
+	var lines = []string{
+		`findEmails()`,
+		`findEmails("Date Received", "Latest First", 3) where "Subject" == "a" && "Subject" != "b" && "Subject" contains "c" && "Subject" !contains "d" && "Subject" beginsWith "e" && "Subject" endsWith "f"`,
+		`findEmails("Subject", "A to Z") where "Body" contains "a" || "Body" !contains "b" || "Read" == true || "Read" == false`,
+		`findEmails("Body", "Ascending") where "Date Received" inTheLast 7 days && "Date Received" inTheNext 2 years && "Date Received" <> "2026-12-01" "2026-12-31"`,
+		`findEmails("Read", "Smallest First") where "Date Received" isToday || "Date Received" == "2026-12-26 12:04"`,
+		`findEmails("Random")`,
+	}
+	var source = "#include 'actions/sharing'\n"
+	for i, line := range lines {
+		source += fmt.Sprintf("const found%d = %s\n", i, line)
+	}
+	source += "const unread = filterEmails(found0, \"Date Received\") where \"Read\" == false\n"
+
+	var compiled = mustCompile(t, source)
+	for _, stored := range []string{
+		"<string>dateReceived</string>",
+		"<string>isRead</string>",
+		"<string>subject</string>",
+		"<string>body</string>",
+		"<string>MailMessageEntity</string>",
+		"<string>com.apple.mobilemail</string>",
+		"<key>Bounded</key>",
+	} {
+		if !strings.Contains(string(compiled), stored) {
+			t.Errorf("compiled shortcut is missing %s", stored)
+		}
+	}
+
+	var imported, err = Decompile(compiled, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range append(lines, `"Date Received") where "Read" == false`) {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+	// The old call with one argument still compiles.
+	mustCompile(t, "#include 'actions/sharing'\nfindEmail(\"a\")\n")
+}
+
+// Messages stores the sender as a contact, and marks only the first Date row as bounded.
+func TestFindMessagesWhere(t *testing.T) {
+	var lines = []string{
+		`findMessages()`,
+		`findMessages("Date", "Latest First", 3) where "Sender" == "+15555550100" && "Subject" contains "a" && "Body" !contains "b"`,
+		`findMessages("Subject", "Descending") where "Sender" != "sam@example.com" || "Subject" endsWith "c" || "Is Read" == true || "Is Read" == false`,
+		`findMessages("Body", "Ascending") where "Date" inTheLast 7 weeks && "Date" <> "2026-12-01" "2026-12-31" && "Date" > "2026-12-15 12:20"`,
+		`findMessages("Is Read", "Smallest First") where "Date" <= "2026-12-01"`,
+		`findMessages("Random")`,
+	}
+	var source = "#include 'actions/sharing'\n"
+	for i, line := range lines {
+		source += fmt.Sprintf("const found%d = %s\n", i, line)
+	}
+	source += "const today = filterMessages(found0, \"Date\") where \"Date\" isToday\n"
+
+	var compiled = mustCompile(t, source)
+	for _, stored := range []string{
+		"<string>author</string>",
+		"<string>date</string>",
+		"<string>isRead</string>",
+		"<string>MessageEntity</string>",
+		"<string>com.apple.MobileSMS</string>",
+		"<string>WFContactHandleSubstitutableState</string>",
+		"<string>WFContactFieldValue</string>",
+	} {
+		if !strings.Contains(string(compiled), stored) {
+			t.Errorf("compiled shortcut is missing %s", stored)
+		}
+	}
+	for line, bounded := range map[string]int{lines[3]: 1, lines[4]: 0} {
+		var alone = mustCompile(t, "#include 'actions/sharing'\n"+line+"\n")
+		if count := strings.Count(string(alone), "<key>Bounded</key>"); count != bounded {
+			t.Errorf("%s marks %d rows as bounded, expected %d", line, count, bounded)
+		}
+	}
+
+	var imported, err = Decompile(compiled, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range append(lines, `"Date") where "Date" isToday`) {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+	mustCompile(t, "#include 'actions/sharing'\nfindMessage(\"a\")\n")
+
+	// Shortcuts stores no value on a row that says "Is Read".
+	var untouched = regexp.MustCompile(`<key>Bool</key>\s*<true/>`).ReplaceAll(mustCompile(t, "#include 'actions/sharing'\nfindMessages() where \"Is Read\" == true\n"), nil)
+	var read, readErr = Decompile(untouched, "Shortcut")
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if !strings.Contains(read, `findMessages() where "Is Read" == true`) {
+		t.Errorf("a row with no value should import as true:\n%s", read)
+	}
+}
+
+// Every app marks only the first date row. Rows added after it can compare the same date in any way.
+func TestFindExtraDateRows(t *testing.T) {
+	var unlocked = regexp.MustCompile(`<key>Removable</key>\s*<false/>`)
+	for _, check := range []struct {
+		line            string
+		bounded, locked int
+	}{
+		{`findEmails() where "Date Received" inTheLast 7 days && "Date Received" > "2026-12-01 12:45"`, 1, 0},
+		{`findEmails() where "Date Received" <= "2026-12-01"`, 0, 0},
+		{`findCalendarEvents() where "Start Date" inTheNext 7 days && "Start Date" > "2026-12-01"`, 1, 1},
+		{`findCalendarEvents() where "Start Date" isToday && ("Start Date" != "2026-12-01" || "Title" contains "a")`, 1, 1},
+	} {
+		var source = "#include 'actions/sharing'\n#include 'actions/calendar'\n" + check.line + "\n"
+		var compiled = mustCompile(t, source)
+		if count := strings.Count(string(compiled), "<key>Bounded</key>"); count != check.bounded {
+			t.Errorf("%s marks %d rows as bounded, expected %d", check.line, count, check.bounded)
+		}
+		if count := len(unlocked.FindAll(compiled, -1)); count != check.locked {
+			t.Errorf("%s locks %d rows, expected %d", check.line, count, check.locked)
+		}
+		var imported, err = Decompile(compiled, "Shortcut")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(imported, check.line) {
+			t.Errorf("import is missing %s in:\n%s", check.line, imported)
+		}
+		mustCompile(t, imported)
+	}
+
+	// The comparison that can be locked is, wherever it was written.
+	var swapped, err = Decompile(mustCompile(t, "#include 'actions/calendar'\nfindCalendarEvents() where \"Start Date\" > \"2026-12-01\" && \"Start Date\" isToday\n"), "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(swapped, `where "Start Date" isToday && "Start Date" > "2026-12-01"`) {
+		t.Errorf("expected the locked Start Date first:\n%s", swapped)
+	}
+}
+
 // A folder other than Notes has to be picked in Shortcuts, and the note saying so must not pile up.
 func TestNotesFolderIsLeftToBePicked(t *testing.T) {
 	var source = "#include 'actions/documents'\nconst work = findNotes() where \"Folder\" == \"Work\" || \"Folder\" == \"School\"\n"
@@ -1349,7 +1494,7 @@ func TestWhereMistakesAreReported(t *testing.T) {
 		`alert("hi") where "Name" == "a"`:                                                                         "doesn't take a 'where' filter",
 		`findContacts() where ("Name" == "a" || "Name" == "b")`:                                                   "can't have parentheses",
 		`findCalendarEvents()`:                                                                                    "needs a \"Start Date\"",
-		`findCalendarEvents() where "Title" == "a"`:                                                               "exactly once",
+		`findCalendarEvents() where "Title" == "a"`:                                                               "This filter needs \"Start Date\"",
 		`findCalendarEvents() where "Start Date" isToday || "Title" == "a"`:                                       "in parentheses",
 		`findCalendarEvents() where ("Start Date" isToday || "Title" == "a")`:                                     "outside the parentheses",
 		`findCalendarEvents() where "Start Date" > "2026-12-01"`:                                                  "doesn't work with",
@@ -1379,8 +1524,16 @@ func TestWhereMistakesAreReported(t *testing.T) {
 		`findNotes() where "Folder" == Shortcuts`:                                                                 "Undefined",
 		`findNotes() where "Tags" contains "two words"`:                                                           "can't have spaces",
 		`findNotes() where "Tags" contains "#"`:                                                                   "needs a name",
+		`findEmails() where "Not Read" == true`:                                                                   "== false",
+		`findEmails() where "Sender" == "a"`:                                                                      "can't be filtered on",
+		`findEmails() where "Body" == "a"`:                                                                        "doesn't work with",
+		`findEmails() where "Read" != true`:                                                                       "doesn't work with",
+		`findMessages() where "Sender" == "Sam"`:                                                                  "phone number or email",
+		`findMessages() where "Sender" contains "555"`:                                                            "doesn't work with",
+		`findMessages() where "Body" == "a"`:                                                                      "doesn't work with",
+		`findMessages() where "Not Is Read" == true`:                                                              "== false",
 	} {
-		var _, err = Compile("#include 'actions/contacts'\n#include 'actions/calendar'\n#include 'actions/photos'\n#include 'actions/documents'\n"+source+"\n", "Shortcut")
+		var _, err = Compile("#include 'actions/contacts'\n#include 'actions/calendar'\n#include 'actions/photos'\n#include 'actions/documents'\n#include 'actions/sharing'\n"+source+"\n", "Shortcut")
 		if err == nil || !strings.Contains(err.Error(), expected) {
 			t.Errorf("%s: expected an error about %q, got %v", source, expected, err)
 		}

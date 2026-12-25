@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Action Catalog
-// v0.0.3 BUILD 2026-12-25 03:03
+// v0.0.5 BUILD 2026-12-25 07:27
 // Exports every standard Cherri action as JSON so the app can build its action picker and parameter help.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -145,8 +145,11 @@ func categoriesFromFiles() map[string]string {
 }
 
 // ===================================
-// HIDDEN VALUES
+// HIDDEN VALUES AND ACTIONS
 // ===================================
+
+// Actions the compiler still accepts so older code keeps working, but the picker shouldn't offer.
+var hiddenActions = []string{"findEmail", "findMessage"}
 
 // Names the compiler still accepts so older code keeps working, but the picker shouldn't offer.
 var hiddenEnumValues = map[string][]string{
@@ -190,6 +193,9 @@ func ActionCatalog() (result string, err error) {
 	var list = []catalogAction{}
 
 	for name, def := range actions {
+		if slices.Contains(hiddenActions, name) {
+			continue
+		}
 		var category = def.doc.category
 		if category == "" {
 			category = fileCategories[name]

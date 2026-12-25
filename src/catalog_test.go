@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Action Catalog Tests
-// v0.0.5 BUILD 2026-12-25 05:28
+// v0.0.7 BUILD 2026-12-25 07:27
 // Checks the catalog export is valid JSON, covers the standard actions, and stays consistent with Compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -97,6 +97,28 @@ func TestCatalogHidesOldSortNames(t *testing.T) {
 	}
 	if checked != 9 {
 		t.Errorf("expected to check 9 sort menus, checked %d", checked)
+	}
+}
+
+// An old call that still compiles stays out of the picker.
+func TestCatalogHidesOldActions(t *testing.T) {
+	var document, err = ActionCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed catalog
+	if err := json.Unmarshal([]byte(document), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	var offered []string
+	for _, action := range parsed.Actions {
+		offered = append(offered, action.Name)
+	}
+	if slices.Contains(offered, "findEmail") || !slices.Contains(offered, "findEmails") || !slices.Contains(offered, "filterEmails") {
+		t.Error("expected findEmails and filterEmails in the picker, without findEmail")
+	}
+	if slices.Contains(offered, "findMessage") || !slices.Contains(offered, "findMessages") || !slices.Contains(offered, "filterMessages") {
+		t.Error("expected findMessages and filterMessages in the picker, without findMessage")
 	}
 }
 
