@@ -50,10 +50,10 @@ action 'getitemtype' typeOf(variable input: 'WFInput'): text
 // [Doc]: Get Object of Class: Get the object of `class` from a variable.
 action 'getclassaction' getObjectOfClass(text class: 'Class', variable from: 'Input')
 
-// [Doc]: [Output] Show Result: Show `input`.
+// [Doc]: [Output] Show Content: Show `input`. Best for text, contacts, messages, events and the like. Use Quick Look for images, videos, GIFs or a lot of text.
 action 'showresult' show(text input: 'Text')
 
-// [Doc]: [Output] Quick Look: Preview `input` in Quick Look.
+// [Doc]: [Output] Quick Look: Preview `input` in Quick Look. Best for images, videos, GIFs or a lot of text. Use Show Content for contacts, messages, events and the like.
 action 'previewdocument' quicklook(variable input: 'WFInput')
 
 // [Doc]: [Output] Stop and Output: Stop and output `output`. Do nothing if there is nowhere to output.
