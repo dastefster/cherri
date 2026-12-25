@@ -38,6 +38,7 @@ const (
 	filterBool
 	filterDate
 	filterTimestamp
+	filterSize
 )
 
 type filterField struct {
@@ -53,6 +54,11 @@ type filterOperator struct {
 	period bool // A number and a unit follow, like "3 weeks".
 }
 
+type filterUnit struct {
+	word string
+	code int
+}
+
 type filterRow struct {
 	field    filterField
 	operator filterOperator
@@ -66,13 +72,15 @@ type contentFilter struct {
 }
 
 type contentFilterSpec struct {
-	find   string // The call for searching everything.
+	find   string // The call for searching everything. Empty when the action only narrows down a list.
 	filter string // The call for narrowing down a list.
 	fields []filterField
 	// sortNames holds the menu names that are stored under another name.
 	sortNames map[string]string
 	// choiceDefaults are built-in choices Shortcuts stores in lowercase, by property.
 	choiceDefaults map[string][]string
+	// clockUnits adds seconds, minutes and hours to the units of a period.
+	clockUnits bool
 }
 
 var textFields = []string{
@@ -100,6 +108,16 @@ var contentFilterSpecs = map[string]*contentFilterSpec{
 			"Relationship to Me": {"mother", "father", "parent", "brother", "sister", "son", "daughter", "child",
 				"friend", "spouse", "partner", "assistant", "manager", "other"},
 		},
+	},
+	"is.workflow.actions.filter.files": {
+		filter: "filterFiles",
+		fields: append(namedFields([]string{"Name", "File Extension", "File Path"}, filterText),
+			filterField{"File Size", "File Size", filterSize},
+			filterField{"Date Created", "Creation Date", filterTimestamp},
+			filterField{"Date Modified", "Last Modified Date", filterTimestamp},
+		),
+		sortNames:  map[string]string{"Date Created": "Creation Date", "Date Modified": "Last Modified Date"},
+		clockUnits: true,
 	},
 }
 
@@ -133,15 +151,28 @@ var dateOperators = []filterOperator{
 var timestampOperators = dateOperators[:len(dateOperators)-1]
 
 // filterUnits are NSCalendarUnit values, which is what Shortcuts stores for a period.
-var filterUnits = []struct {
-	word string
-	code int
-}{
+var filterUnits = []filterUnit{
 	{"days", 16},
 	{"weeks", 8192},
 	{"months", 8},
 	{"years", 4},
 }
+
+var clockFilterUnits = append([]filterUnit{{"seconds", 128}, {"minutes", 64}, {"hours", 32}}, filterUnits...)
+
+// sizeUnits are NSByteCountFormatter unit values.
+var sizeUnits = []filterUnit{
+	{"bytes", 1},
+	{"KB", 2},
+	{"MB", 4},
+	{"GB", 8},
+	{"TB", 16},
+	{"PB", 32},
+	{"EB", 64},
+	{"ZB", 128},
+}
+
+var sizeOperators = dateOperators[:6]
 
 var dateLayouts = []string{"2006-01-02", "2006-01-02 15:04"}
 
@@ -164,9 +195,25 @@ func operatorsFor(kind filterKind) []filterOperator {
 		return dateOperators
 	case filterTimestamp:
 		return timestampOperators
+	case filterSize:
+		return sizeOperators
 	default:
 		return textOperators
 	}
+}
+
+// unitsFor lists the units that can follow a comparison's number, if it takes one.
+func unitsFor(spec *contentFilterSpec, kind filterKind, operator filterOperator) []filterUnit {
+	switch {
+	case kind == filterSize:
+		return sizeUnits
+	case operator.period && spec.clockUnits:
+		return clockFilterUnits
+	case operator.period:
+		return filterUnits
+	}
+
+	return nil
 }
 
 /* Parsing */
@@ -288,16 +335,18 @@ func collectFilterRow(spec *contentFilterSpec) filterRow {
 		row.values = append(row.values, collectFilterValue(row))
 	}
 
-	if row.operator.period {
+	if units := unitsFor(spec, row.field.kind, row.operator); units != nil {
 		skipInlineWhitespace()
 		var unit = collectFilterWord()
-		for _, u := range filterUnits {
-			if unit == u.word || unit+"s" == u.word {
+		var words []string
+		for _, u := range units {
+			words = append(words, u.word)
+			if strings.EqualFold(unit, u.word) || strings.EqualFold(unit+"s", u.word) {
 				row.unit = u.code
 			}
 		}
 		if row.unit == 0 {
-			parserError(fmt.Sprintf("Expected days, weeks, months or years, got '%s'.", unit))
+			parserError(fmt.Sprintf("Expected a unit (%s), got '%s'.", strings.Join(words, ", "), unit))
 		}
 	}
 
@@ -322,6 +371,9 @@ func collectFilterValue(row filterRow) actionArgument {
 	case intChar(char):
 		var word = collectFilterWord()
 		var number, convErr = strconv.Atoi(word)
+		if convErr != nil && row.field.kind == filterSize {
+			parserError(fmt.Sprintf("Expected a whole number, a space and a unit, like 50 MB. Got '%s'.", word))
+		}
 		if convErr != nil {
 			parserError(fmt.Sprintf("Expected a whole number, got '%s'.", word))
 		}
@@ -362,6 +414,10 @@ func checkFilterValue(row filterRow, valueType tokenType, value any) {
 
 	var isText = valueType == String || valueType == RawString
 	switch row.field.kind {
+	case filterSize:
+		if valueType != Integer {
+			parserError(fmt.Sprintf("\"%s\" needs a typed size, like: 50 MB", name))
+		}
 	case filterBool:
 		if valueType != Bool {
 			parserError(fmt.Sprintf("\"%s\" is compared with true or false.", name))
@@ -454,6 +510,11 @@ func makeFilterValues(spec *contentFilterSpec, row filterRow) map[string]any {
 		values["Unit"] = row.unit
 		return values
 	}
+	if row.field.kind == filterSize {
+		values["Number"] = strconv.Itoa(row.values[0].value.(int))
+		values["ByteCountUnit"] = row.unit
+		return values
+	}
 
 	for i, arg := range row.values {
 		switch row.field.kind {
@@ -515,17 +576,19 @@ func decompContentFind(spec *contentFilterSpec, action *ShortcutAction) (code st
 	}
 
 	var call = spec.find
-	var arguments []string
+	if call == "" {
+		call = spec.filter
+	}
+	var written = map[string]string{}
 	if input, found := params[contentInputKey]; found {
 		call = spec.filter
 		var reference = decompValue(input)
 		if !bareReferenceRegex.MatchString(reference) {
 			return "", "its input isn't a variable"
 		}
-		arguments = append(arguments, reference)
+		written[contentInputKey] = reference
 	}
 
-	var sortBy, order, limit = "nil", "nil", "nil"
 	if stored, found := params[sortPropertyKey]; found {
 		var name, isText = stored.(string)
 		if !isText {
@@ -536,36 +599,48 @@ func decompContentFind(spec *contentFilterSpec, action *ShortcutAction) (code st
 				name = menuName
 			}
 		}
-		if !slices.Contains(enumerations[sortEnumeration(call)], name) {
+		if !slices.Contains(enumerations[enumerationFor(call, sortPropertyKey)], name) {
 			return "", "it sorts by " + name
 		}
-		sortBy = strconv.Quote(name)
+		written[sortPropertyKey] = strconv.Quote(name)
 	}
 	if stored, found := params[sortOrderKey]; found {
 		var name, isText = stored.(string)
 		if !isText {
 			return "", "its sort order is a variable"
 		}
-		order = strconv.Quote(name)
+		if !slices.Contains(enumerations[enumerationFor(call, sortOrderKey)], name) {
+			return "", "its sort order is " + name
+		}
+		written[sortOrderKey] = strconv.Quote(name)
 	}
 	if isTrue(params[limitEnabledKey]) {
 		var number, found = params[limitNumberKey]
 		if !found {
-			limit = strconv.Itoa(contentLimitDefault)
+			written[limitNumberKey] = strconv.Itoa(contentLimitDefault)
 		} else if whole, ok := wholeNumber(number); ok {
-			limit = strconv.Itoa(whole)
+			written[limitNumberKey] = strconv.Itoa(whole)
 		} else if reference := decompValue(number); bareReferenceRegex.MatchString(reference) {
-			limit = reference
+			written[limitNumberKey] = reference
 		} else {
 			return "", "its limit can't be read"
 		}
 	}
 
-	var options = []string{sortBy, order, limit}
-	for len(options) > 0 && options[len(options)-1] == "nil" {
-		options = options[:len(options)-1]
+	// Each call has its own argument order.
+	var arguments []string
+	var used int
+	for i, param := range actions[call].parameters {
+		var argument, found = written[param.key]
+		if !found {
+			argument = "nil"
+		}
+		arguments = append(arguments, argument)
+		if found || !param.optional {
+			used = i + 1
+		}
 	}
-	arguments = append(arguments, options...)
+	arguments = arguments[:used]
 	code = fmt.Sprintf("%s(%s)", call, strings.Join(arguments, ", "))
 
 	if filter, found := params[contentFilterKey]; found {
@@ -579,10 +654,10 @@ func decompContentFind(spec *contentFilterSpec, action *ShortcutAction) (code st
 	return code, ""
 }
 
-// sortEnumeration is the name of the enumeration a call's sortBy argument accepts.
-func sortEnumeration(call string) string {
+// enumerationFor is the name of the enumeration a call's argument accepts, by the argument's key.
+func enumerationFor(call string, key string) string {
 	for _, param := range actions[call].parameters {
-		if param.key == sortPropertyKey {
+		if param.key == key {
 			return param.enum
 		}
 	}
@@ -662,19 +737,18 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 	var values, _ = template["Values"].(map[string]any)
 	var unreadable = "the value for " + field.name + " can't be written in code"
 
-	if operator.period {
-		var number, ok = wholeNumber(values["Number"])
-		var unit, hasUnit = wholeNumber(values["Unit"])
-		var unitIdx = -1
-		for i, u := range filterUnits {
-			if u.code == unit {
-				unitIdx = i
-			}
+	if units := unitsFor(spec, field.kind, operator); units != nil {
+		var unitKey = "Unit"
+		if field.kind == filterSize {
+			unitKey = "ByteCountUnit"
 		}
+		var number, ok = wholeNumber(values["Number"])
+		var unit, hasUnit = wholeNumber(values[unitKey])
+		var unitIdx = slices.IndexFunc(units, func(u filterUnit) bool { return u.code == unit })
 		if !ok || !hasUnit || unitIdx == -1 {
 			return "", unreadable
 		}
-		return fmt.Sprintf("%s %d %s", comparison, number, filterUnits[unitIdx].word), ""
+		return fmt.Sprintf("%s %d %s", comparison, number, units[unitIdx].word), ""
 	}
 
 	var keys []string
@@ -780,7 +854,7 @@ func isTrue(value any) bool {
 
 // makeContentFindCode writes an imported Find or Filter action, keeping it whole when code can't express all of it.
 func makeContentFindCode(spec *contentFilterSpec, action *ShortcutAction) string {
-	if actions[spec.find] == nil {
+	if actions[spec.filter] == nil {
 		checkMissingStandardInclude(&action.WFWorkflowActionIdentifier, false)
 	}
 

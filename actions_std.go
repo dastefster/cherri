@@ -475,7 +475,7 @@ var actions = map[string]*actionDefinition{
 	"filterFiles": {
 		doc: selfDoc{
 			title:       "Filter Files",
-			description: "Filter the provided files with various filters.",
+			description: "Narrow down a list of files, optionally with a 'where' filter.",
 			category:    "documents",
 			subcategory: "Files & Folders",
 		},
@@ -506,19 +506,6 @@ var actions = map[string]*actionDefinition{
 				enum:      "fileOrderings",
 				optional:  true,
 			},
-		},
-		appendParamsFunc: func(args []actionArgument) (params map[string]any) {
-			if len(args) == 0 {
-				return map[string]any{}
-			}
-
-			if len(args) != 1 {
-				return map[string]any{
-					"WFContentItemLimitEnabled": true,
-				}
-			}
-
-			return
 		},
 	},
 	"getPDFText": {

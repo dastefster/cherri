@@ -117,7 +117,7 @@ var enumerations = map[string][]string{
 	"sortOrder":                     {"asc", "desc"},
 	"windowSorting":                 {"Title", "App Name", "Width", "Height", "X Position", "Y Position", "Window Index", "Name", "Random"},
 	"fileLabel":                     {"red", "orange", "yellow", "green", "blue", "purple", "gray"},
-	"filesSortBy":                   {"File Size", "File Extension", "Creation Date", "File Path", "Last Modified Date", "Name", "Random"},
+	"filesSortBy":                   {"File Size", "File Extension", "File Path", "Date Created", "Date Modified", "Name", "Random", "Creation Date", "Last Modified Date"},
 	"fileOrderings":                 {"Smallest First", "Biggest First", "Latest First", "Oldest First", "A to Z", "Z to A"},
 	"Acceleration":                  {"m/s²", "g-force"},
 	"Angle":                         {"degrees", "arcminutes", "arcseconds", "radians", "grad", "revolutions"},
