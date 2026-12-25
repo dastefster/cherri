@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -71,6 +72,9 @@ func initParse() {
 	questions = make(map[string]*question)
 	controlFlowGroups = make(map[int]controlFlowGroup)
 	definitions = make(map[string]any)
+	// Triggers are collected as the code is parsed, so a long-lived process (an app compiling many times) would
+	// otherwise keep every earlier compile's triggers and write them into the next shortcut.
+	automationTriggers = []AutomationTrigger{}
 	originalContents = contents
 	chars = []rune(contents)
 	lines = strings.Split(contents, "\n")
@@ -1145,6 +1149,10 @@ func collectEncodedReference() {
 	references[identifier] = ref
 }
 
+// Shortcuts numbers a loop's Repeat Index or Repeat Item by how deep the loop is nested, counting both kinds of loop
+// together: the outer loop's is plain ("Repeat Index"), the next one in is "Repeat Item 2" or "Repeat Index 2", and
+// so on. repeatIndexDepth is that shared depth. repeatItemIndex is no longer used, but the test reset function
+// still sets it, so it stays declared.
 var repeatItemIndex = 1
 var repeatIndexDepth = 1
 
@@ -1204,8 +1212,8 @@ func collectRepeatEach(identifier string) {
 	var group = groupStatement(RepeatWithEach, &identifier)
 
 	var index string
-	if repeatItemIndex > 1 {
-		index = fmt.Sprintf(" %d", repeatItemIndex)
+	if repeatIndexDepth > 1 {
+		index = fmt.Sprintf(" %d", repeatIndexDepth)
 	}
 	var repeatItemIdentifier = collectIdentifier()
 
@@ -1248,7 +1256,7 @@ func collectRepeatEach(identifier string) {
 		repeatItem:   true,
 	}
 
-	repeatItemIndex++
+	repeatIndexDepth++
 }
 
 func collectConditionals(identifier string) {
@@ -1257,6 +1265,16 @@ func collectConditionals(identifier string) {
 
 	var group = groupStatement(Conditional, &identifier)
 
+	tokens = append(tokens, token{
+		typeof:    Conditional,
+		ident:     group.uuid,
+		valueType: If,
+		value:     collectConditionList(),
+	})
+}
+
+// collectConditionList collects the comparisons of an if or else if statement up to and past its opening brace.
+func collectConditionList() WFConditions {
 	var conditions WFConditions
 	conditions.WFActionParameterFilterPrefix = -1
 	for char != 1 && char != '{' {
@@ -1268,12 +1286,7 @@ func collectConditionals(identifier string) {
 
 	advance()
 
-	tokens = append(tokens, token{
-		typeof:    Conditional,
-		ident:     group.uuid,
-		valueType: If,
-		value:     conditions,
-	})
+	return conditions
 }
 
 func collectFilterPrefix(wfConditions *WFConditions) {
@@ -1480,6 +1493,20 @@ func collectEndStatement() {
 		if _, ok := controlFlowGroups[groupingIdx]; !ok {
 			parserError("Else has no starting if statement.")
 		}
+		if tokenAhead(If) {
+			// Otherwise If is a part of its If statement and not an action of its own, added in iOS 27.
+			if iosVersion < 27 {
+				parserError(fmt.Sprintf("'else if' is not available in set minimum version '%.1f'", math.Ceil(iosVersion)))
+			}
+			advance()
+			tokens = append(tokens, token{
+				typeof:    Conditional,
+				ident:     controlFlowGroups[groupingIdx].uuid,
+				valueType: ElseIf,
+				value:     collectConditionList(),
+			})
+			return
+		}
 		tokens = append(tokens, token{
 			typeof:    Conditional,
 			ident:     controlFlowGroups[groupingIdx].uuid,
@@ -1496,11 +1523,7 @@ func collectEndStatement() {
 
 	var controlFlowGroup = controlFlowGroups[groupingIdx]
 	if controlFlowGroup.groupType == Repeat || controlFlowGroup.groupType == RepeatWithEach {
-		if controlFlowGroup.groupType == RepeatWithEach {
-			repeatItemIndex--
-		} else {
-			repeatIndexDepth--
-		}
+		repeatIndexDepth--
 		reachable()
 	}
 

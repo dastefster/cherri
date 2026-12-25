@@ -20,6 +20,7 @@ const (
 	Constant       tokenType = "const"
 	If             tokenType = "if"
 	Else           tokenType = "else"
+	ElseIf         tokenType = "else if"
 	EndClosure     tokenType = "endif"
 	Repeat         tokenType = "repeat "
 	RepeatWithEach tokenType = "for "

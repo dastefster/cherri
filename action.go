@@ -108,7 +108,7 @@ type actionDefinition struct {
 }
 
 var enumerations = map[string][]string{
-	"measurementUnitType":           {"Acceleration", "Angle", "Area", "Concentration Mass", "Dispersion", "Duration", "Electric Charge", "Electric Current", "Electric Potential Difference", "V Electric Resistance", "Energy", "Frequency", "Fuel Efficiency", "Illuminance", "Information Storage", "Length", "Mass", "Power", "Pressure", "Speed", "Temperature", "Volume"},
+	"measurementUnitType":           {"Acceleration", "Angle", "Area", "Concentration Mass", "Dispersion", "Duration", "Electric Charge", "Electric Current", "Electric Potential Difference", "Electric Resistance", "Energy", "Frequency", "Fuel Efficiency", "Illuminance", "Information Storage", "Length", "Mass", "Power", "Pressure", "Speed", "Temperature", "Volume"},
 	"inputType":                     {"Text", "Number", "URL", "Date", "Time", "Date and Time"},
 	"appSplitRatio":                 {"half", "thirdByTwo"},
 	"sortOrder":                     {"asc", "desc"},
@@ -141,7 +141,7 @@ var enumerations = map[string][]string{
 	"fileOrderBy":                   {"Smallest First", "Biggest First", "Latest First", "Oldest First", "A to Z", "Z to A"},
 	"imagePlaygroundStyle":          {"any", "animation", "genmoji", "illustration", "sketch", "chatgpt"},
 	"saveToPlaygroundBehavior":      {"always", "askWhenRun", "never"},
-	"focusModes":                    {"Do Not Disturb", "Personal", "Work", "Sleep", "Driving"},
+	"focusModes":                    {"Do Not Disturb", "Personal", "Work", "Sleep", "Driving", "Study"},
 	"focusUntil":                    {"Turned Off", "Time", "I Leave", "Event Ends"},
 }
 
@@ -451,6 +451,9 @@ func typeCheck(param *parameterDefinition, argument *actionArgument) {
 			if argValueType == Float && param.validType == Integer {
 				return
 			}
+			if argValueType == Integer && param.validType == Float {
+				return
+			}
 			parserError(fmt.Sprintf("Invalid variable value %v (%s) for argument '%s' (%s).\n%s",
 				argVal,
 				argValueType,
@@ -465,6 +468,14 @@ func typeCheck(param *parameterDefinition, argument *actionArgument) {
 	case param.validType == String && argument.valueType == RawString:
 	case argValueType != param.validType:
 		if argValueType == Float && param.validType == Integer {
+			return
+		}
+		// A whole number is a fine float: setVolume(1), setBrightness(0). Shortcuts wants a real here, so convert it.
+		if argValueType == Integer && param.validType == Float {
+			if whole, isInt := argVal.(int); isInt {
+				argument.value = float64(whole)
+				argument.valueType = Float
+			}
 			return
 		}
 		if argValueType == String {

@@ -97,4 +97,29 @@ if @r != "right" { mustOutput("❌ FAIL: has value", "❌ FAIL: has value") }
 if !@empty { @r = "right" }
 if @r != "right" { mustOutput("❌ FAIL: is empty", "❌ FAIL: is empty") }
 
+// else if (iOS 27): the first matching branch runs, and only that one
+@pick = 2
+@r = "wrong"
+if @pick == 1 {
+	@r = "first"
+} else if @pick == 2 {
+	@r = "right"
+} else if @pick == 2 {
+	@r = "second match ran"
+} else {
+	@r = "else ran"
+}
+if @r != "right" { mustOutput("❌ FAIL: else if", "❌ FAIL: else if") }
+
+@pick = 3
+@r = "wrong"
+if @pick == 1 {
+	@r = "first"
+} else if @pick == 2 {
+	@r = "second"
+} else {
+	@r = "right"
+}
+if @r != "right" { mustOutput("❌ FAIL: else if falls through to else", "❌ FAIL: else if falls through to else") }
+
 show("✅ All tests passed")

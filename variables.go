@@ -66,6 +66,26 @@ var globals = map[string]varValue{
 	},
 }
 
+// maxRepeatNesting is how many loops deep the numbered Repeat Item and Repeat Index globals go.
+const maxRepeatNesting = 9
+
+// Shortcuts names the loop variables of a nested loop by how deep the loop is: "Repeat Item 2", "Repeat Index 3".
+// A shortcut that was made in the Shortcuts app has these default names, so each one is a global.
+func init() {
+	for depth := 2; depth <= maxRepeatNesting; depth++ {
+		globals[fmt.Sprintf("RepeatItem%d", depth)] = varValue{
+			variableType: "Variable",
+			valueType:    String,
+			value:        fmt.Sprintf("Repeat Item %d", depth),
+		}
+		globals[fmt.Sprintf("RepeatIndex%d", depth)] = varValue{
+			variableType: "Variable",
+			valueType:    Integer,
+			value:        fmt.Sprintf("Repeat Index %d", depth),
+		}
+	}
+}
+
 func availableIdentifier(identifier *string) {
 	if v, found := variables[*identifier]; found {
 		if v.constant {

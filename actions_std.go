@@ -1148,10 +1148,11 @@ var actions = map[string]*actionDefinition{
 			}
 		},
 		decomp: func(action *ShortcutAction) (arguments []string) {
-			if action.WFWorkflowActionParameters["target"] != nil {
-				var workflow = action.WFWorkflowActionParameters["target"].(map[string]interface{})
-				var title = workflow["title"].(map[string]interface{})
-				arguments = append(arguments, decompValue(title["key"]))
+			// Only the shape runSelf itself writes can be read back; anything else just has no argument to show.
+			if workflow, isMap := action.WFWorkflowActionParameters["target"].(map[string]interface{}); isMap {
+				if title, hasTitle := workflow["title"].(map[string]interface{}); hasTitle {
+					arguments = append(arguments, decompValue(title["key"]))
+				}
 			}
 			return
 		},
@@ -1802,7 +1803,7 @@ var actions = map[string]*actionDefinition{
 	"setFocusMode": {
 		doc: selfDoc{
 			title:       "Set Focus Mode",
-			description: "Set a default focus mode on or off. If setting to on, optionally set until with optional arguments for time or event.",
+			description: "Turn a focus mode on. Optionally set until with optional arguments for time or event.",
 			category:    "settings",
 			subcategory: "Notifications",
 		},
@@ -1836,17 +1837,54 @@ var actions = map[string]*actionDefinition{
 				optional:  true,
 			},
 		},
+		decomp: decompSetFocusMode,
 		appendParamsFunc: func(args []actionArgument) map[string]any {
+			// Shortcuts reads a missing Enabled as "Turn Off", so turning a focus on has to say so.
+			var params = map[string]any{
+				"Enabled": 1,
+			}
+
 			if len(args) > 0 {
-				var mode = getArgValue(args[0]).(string)
+				var mode, _ = getArgValue(args[0]).(string)
 				if fm, found := focusModes[mode]; found {
-					return map[string]any{
-						"FocusModes": fm,
-					}
+					params["FocusModes"] = fm
 				}
 			}
 
-			return map[string]any{}
+			return params
+		},
+	},
+	"turnFocusOff": {
+		doc: selfDoc{
+			title:       "Turn Focus Off",
+			description: "Turn a focus mode off.",
+			category:    "settings",
+			subcategory: "Notifications",
+		},
+		identifier: "dnd.set",
+		parameters: []parameterDefinition{
+			{
+				name:         "focusMode",
+				validType:    String,
+				defaultValue: "Do Not Disturb",
+				enum:         "focusModes",
+				optional:     true,
+			},
+		},
+		decomp: decompFocusMode,
+		appendParamsFunc: func(args []actionArgument) map[string]any {
+			var params = map[string]any{
+				"Enabled": 0,
+			}
+
+			if len(args) > 0 {
+				var mode, _ = getArgValue(args[0]).(string)
+				if fm, found := focusModes[mode]; found {
+					params["FocusModes"] = fm
+				}
+			}
+
+			return params
 		},
 	},
 	"toggleFocusMode": {
@@ -1866,13 +1904,14 @@ var actions = map[string]*actionDefinition{
 				optional:     true,
 			},
 		},
+		decomp: decompFocusMode,
 		appendParamsFunc: func(args []actionArgument) map[string]any {
 			var params = map[string]any{
 				"Operation": "Toggle",
 			}
 
 			if len(args) > 0 {
-				var mode = getArgValue(args[0]).(string)
+				var mode, _ = getArgValue(args[0]).(string)
 				if fm, found := focusModes[mode]; found {
 					params["FocusModes"] = fm
 				}
@@ -2011,6 +2050,10 @@ var focusModes = map[string]focusMode{
 	"Driving": {
 		DisplayString: "Driving",
 		Identifier:    "com.apple.donotdisturb.mode.driving",
+	},
+	"Study": {
+		DisplayString: "Study",
+		Identifier:    "com.apple.donotdisturb.mode.graduationcapfill",
 	},
 }
 
@@ -2228,10 +2271,19 @@ func decompContactValue(action *ShortcutAction, key string, contentKit contentKi
 	var contactFieldValues []WFContactFieldValue
 	mapToStruct(value["WFContactFieldValues"].([]interface{}), &contactFieldValues)
 
-	for _, contactFieldValue := range contactFieldValues {
+	for index, contactFieldValue := range contactFieldValues {
 		var serializedKey = fmt.Sprintf("link.contentkit.%s", contentKit)
-		var email = contactFieldValue.SerializedEntry[serializedKey]
-		arguments = append(arguments, fmt.Sprintf("\"%s\"", email.(string)))
+		var entry, found = contactFieldValue.SerializedEntry[serializedKey].(string)
+		if !found {
+			var list, _ = value["WFContactFieldValues"].([]interface{})
+			if index < len(list) {
+				var stored, _ = list[index].(map[string]any)
+				entry, found = cardEntry(stored, string(contentKit))
+			}
+		}
+		if found {
+			arguments = append(arguments, fmt.Sprintf("\"%s\"", entry))
+		}
 	}
 
 	return
@@ -2303,7 +2355,7 @@ func makeAppIds() {
 	appIds = map[string]string{
 		"appstore":  "com.apple.AppStore",
 		"files":     "com.apple.DocumentsApp",
-		"shortcuts": "is.workflow.my.app",
+		"shortcuts": "com.apple.shortcuts",
 		"safari":    "com.apple.mobilesafari",
 		"facetime":  "com.apple.facetime",
 		"notes":     "com.apple.mobilenotes",
@@ -2333,14 +2385,16 @@ func apps(args []actionArgument) (apps []map[string]any) {
 
 var appIdentifierRegex = regexp.MustCompile(`^(.*?)\.(.*?)\.(.*?)$`)
 
+// Bundle IDs can have just two parts, such as md.obsidian, which appIdentifierRegex turns away.
+var bundleIdentifierRegex = regexp.MustCompile(`^.+\..+$`)
+
 func replaceAppID(id string) string {
 	makeAppIds()
 	if appID, found := appIds[id]; found {
 		return appID
 	}
 
-	var matches = appIdentifierRegex.FindAllString(id, -1)
-	if len(matches) == 0 {
+	if !bundleIdentifierRegex.MatchString(id) {
 		parserError(fmt.Sprintf("Invalid app bundle identifier: %s", id))
 	}
 	return id
@@ -2418,12 +2472,20 @@ func decompAppAction(key string, action *ShortcutAction) (arguments []string) {
 }
 
 func decompInfiniteURLAction(action *ShortcutAction) (arguments []string) {
-	var urlValueType = reflect.TypeOf(action.WFWorkflowActionParameters["WFURLActionURL"]).Kind()
+	var rawURL = action.WFWorkflowActionParameters["WFURLActionURL"]
+	// A URL action with nothing typed into it has no URL key at all, which reads the same as an empty string.
+	if rawURL == nil {
+		return append(arguments, decompValue(""))
+	}
+	var urlValueType = reflect.TypeOf(rawURL).Kind()
 	if urlValueType == reflect.Map || urlValueType == reflect.String {
-		return append(arguments, decompValue(action.WFWorkflowActionParameters["WFURLActionURL"]))
+		return append(arguments, decompValue(rawURL))
 	}
 
-	var urls = action.WFWorkflowActionParameters["WFURLActionURL"].([]interface{})
+	var urls, isList = rawURL.([]interface{})
+	if !isList {
+		return append(arguments, decompValue(""))
+	}
 	for _, url := range urls {
 		arguments = append(arguments, decompValue(url))
 	}

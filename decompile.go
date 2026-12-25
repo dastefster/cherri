@@ -117,7 +117,11 @@ func mapVariables() {
 		currentAction.identifier = action.WFWorkflowActionIdentifier
 		var params = action.WFWorkflowActionParameters
 		if action.WFWorkflowActionIdentifier == SetVariableIdentifier || action.WFWorkflowActionIdentifier == AppendVariableIdentifier {
-			var varName = params["WFVariableName"].(string)
+			var varName, hasVarName = params["WFVariableName"].(string)
+			// A variable action with no name has nothing to map, and Shortcuts treats it as a no-op.
+			if !hasVarName {
+				continue
+			}
 			sanitizeIdentifier(&varName)
 			if _, found := variables[varName]; !found {
 				variables[varName] = varValue{}
@@ -509,7 +513,8 @@ func makeConstantLiteral(action *ShortcutAction) {
 }
 
 func decompComment(action *ShortcutAction) {
-	var commentText = action.WFWorkflowActionParameters["WFCommentActionText"].(string)
+	// A Comment action left empty has no text key at all, so a missing key must read as empty text, not panic.
+	commentText, _ := action.WFWorkflowActionParameters["WFCommentActionText"].(string)
 	if args.Using("comments") {
 		// A '//' comment is code-only and never reaches the compiled Shortcut, so the comment action has to be written as
 		// comment() to survive a round trip. Quotes need escaping inside a raw string, and line breaks are kept as they are.
@@ -599,6 +604,10 @@ func decompTextContents(value any) string {
 
 func decompNumberValue(action *ShortcutAction) (nonLiteral bool) {
 	var value = action.WFWorkflowActionParameters["WFNumberActionNumber"]
+	// A Number action nobody typed anything into has no value key at all, which reads the same as an empty one.
+	if value == nil {
+		value = ""
+	}
 	if reflect.TypeOf(value).Kind() == reflect.Map {
 		var mapValue = value.(map[string]interface{})
 		var Value = mapValue["Value"].(map[string]interface{})
@@ -669,7 +678,10 @@ func decompExpression(action *ShortcutAction) {
 	if s, ok := raw.(string); ok {
 		expression = s
 	} else {
-		expression = strings.Trim(decompValue(raw.(map[string]interface{})["Value"]), "\"")
+		// An expression box left empty has no Input key, so only a real value object has anything to read.
+		if wrapped, isMap := raw.(map[string]interface{}); isMap {
+			expression = strings.Trim(decompValue(wrapped["Value"]), "\"")
+		}
 	}
 	var varRegex = regexp.MustCompile(`{(.*?)}`)
 	currentVariableValue = varRegex.ReplaceAllString(expression, "$1")
@@ -678,7 +690,10 @@ func decompExpression(action *ShortcutAction) {
 }
 
 func decompVariable(action *ShortcutAction) {
-	var variableName = action.WFWorkflowActionParameters["WFVariableName"].(string)
+	var variableName, hasVariableName = action.WFWorkflowActionParameters["WFVariableName"].(string)
+	if !hasVariableName {
+		return
+	}
 	sanitizeIdentifier(&variableName)
 	newCodeLine(fmt.Sprintf("@%s", variableName))
 
@@ -804,6 +819,15 @@ func decompVariableReference(name string) string {
 		return "RepeatItem"
 	}
 
+	// A nested loop's variables are numbered by depth: "Repeat Item 2", "Repeat Index 3".
+	for _, kind := range []string{"Repeat Item ", "Repeat Index "} {
+		if depthText, numbered := strings.CutPrefix(name, kind); numbered {
+			if depth, convErr := strconv.Atoi(depthText); convErr == nil && depth >= 2 && depth <= maxRepeatNesting {
+				return strings.ReplaceAll(kind, " ", "") + depthText
+			}
+		}
+	}
+
 	sanitizeIdentifier(&name)
 	return "@" + name
 }
@@ -849,35 +873,46 @@ func decompConditional(action *ShortcutAction) {
 	switch controlFlowMode {
 	case startStatement:
 		beginStatement(If, action)
-
-		if action.WFWorkflowActionParameters["WFConditions"] != nil {
-			var conditions = action.WFWorkflowActionParameters["WFConditions"].(map[string]interface{})
-			var conditionValue = conditions["Value"].(map[string]interface{})
-			var intFilterPrefix, convErr = strconv.Atoi(fmt.Sprintf("%d", conditionValue["WFActionParameterFilterPrefix"]))
-			handle(convErr)
-			var paramFilterPrefix = convertFilterPrefix(intFilterPrefix)
-			var filterTemplates = conditionValue["WFActionParameterFilterTemplates"].([]interface{})
-			var conditionsLen = len(filterTemplates)
-			for i, condition := range filterTemplates {
-				decompCondition(condition.(map[string]interface{}), action)
-
-				if i != conditionsLen-1 {
-					code.WriteString(fmt.Sprintf(" %s ", paramFilterPrefix))
-				}
-			}
-		} else {
-			decompCondition(action.WFWorkflowActionParameters, action)
-		}
+		decompConditions(action)
 
 		code.WriteString(" {\n")
 		tabLevel++
 	case statementPart:
 		tabLevel--
-		newCodeLine("} else {\n")
+		// Otherwise If is the same middle part as Otherwise, except that it carries a comparison of its own.
+		if action.WFWorkflowActionParameters["WFConditions"] != nil || action.WFWorkflowActionParameters["WFCondition"] != nil {
+			newCodeLine("} else if ")
+			decompConditions(action)
+			code.WriteString(" {\n")
+		} else {
+			newCodeLine("} else {\n")
+		}
 		tabLevel++
 	case endStatement:
 		tabLevel--
 		newCodeLine("}\n")
+	}
+}
+
+// decompConditions writes the comparisons of an if or else if statement.
+func decompConditions(action *ShortcutAction) {
+	if action.WFWorkflowActionParameters["WFConditions"] != nil {
+		var conditions = action.WFWorkflowActionParameters["WFConditions"].(map[string]interface{})
+		var conditionValue = conditions["Value"].(map[string]interface{})
+		var intFilterPrefix, convErr = strconv.Atoi(fmt.Sprintf("%d", conditionValue["WFActionParameterFilterPrefix"]))
+		handle(convErr)
+		var paramFilterPrefix = convertFilterPrefix(intFilterPrefix)
+		var filterTemplates = conditionValue["WFActionParameterFilterTemplates"].([]interface{})
+		var conditionsLen = len(filterTemplates)
+		for i, condition := range filterTemplates {
+			decompCondition(condition.(map[string]interface{}), action)
+
+			if i != conditionsLen-1 {
+				code.WriteString(fmt.Sprintf(" %s ", paramFilterPrefix))
+			}
+		}
+	} else {
+		decompCondition(action.WFWorkflowActionParameters, action)
 	}
 }
 
@@ -891,7 +926,15 @@ func matchConditionOperator(number int) tokenType {
 }
 
 func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
-	var conditionInt = condition["WFCondition"].(uint64)
+	var conditionInt, hasCondition = condition["WFCondition"].(uint64)
+	if !hasCondition {
+		// Cherri used to leave the key out of compound conditions for "is less than" (code 0), so a row that has
+		// something to compare against reads as that. A row with nothing in it really has no comparison.
+		if condition["WFNumberValue"] == nil && condition["WFConditionalActionString"] == nil {
+			decompError("Condition has no comparison chosen", action)
+		}
+		conditionInt = uint64(conditions[LessThan])
+	}
 	var conditionalOperator = matchConditionOperator(int(conditionInt))
 	if conditionalOperator == "" {
 		decompError(fmt.Sprintf("Invalid conditional %v", conditionInt), action)
@@ -912,9 +955,17 @@ func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
 		code.WriteString(decompValue(choice))
 	} else if condition["WFNumberValue"] != nil && condition["WFNumberValue"] != "" {
 		if reflect.TypeOf(condition["WFNumberValue"]).Kind() == reflect.String {
-			var numberValue, convErr = strconv.Atoi(condition["WFNumberValue"].(string))
-			handle(convErr)
-			code.WriteString(decompValue(numberValue))
+			// Shortcuts stores a typed number as text, and it can have a decimal part ("0.1") or use a comma ("0,1").
+			var numberText = strings.Replace(condition["WFNumberValue"].(string), ",", ".", 1)
+			if strings.Contains(numberText, ".") {
+				var floatValue, floatErr = strconv.ParseFloat(numberText, 64)
+				handle(floatErr)
+				code.WriteString(decompValue(floatValue))
+			} else {
+				var numberValue, convErr = strconv.Atoi(numberText)
+				handle(convErr)
+				code.WriteString(decompValue(numberValue))
+			}
 		} else {
 			code.WriteString(decompValue(condition["WFNumberValue"]))
 		}
@@ -1462,14 +1513,32 @@ func decompActionArguments(actionCallCode *strings.Builder, matchedAction *actio
 			argValue = decompValue(value)
 		} else if !param.optional {
 			argValue = makeDefaultValue(param)
+			// The accessibility toggles leave "state" out when they turn something on, so a "turn" with no state is on, not off.
+			if operation, hasOperation := action.WFWorkflowActionParameters["operation"]; hasOperation && operation == "turn" && param.validType == Bool && param.key == "state" {
+				argValue = "true"
+			}
 		}
 
 		switch param.validType {
+		case Variable:
+			// Shortcuts writes an action's input or chosen shortcut as an empty value when nothing is set. That decompiled to "", which is text and never compiles for a variable parameter, so the whole import failed to compile.
+			if argValue == `""` {
+				argValue = "nil"
+			}
 		case Integer:
 			if startsWith(Ask, argValue) {
 				break
 			}
 			argValue = strings.Trim(argValue, "\"")
+		case Bool:
+			// The Shortcuts app writes some toggles as the integers 0 and 1 (Set VoiceOver's off state is "state": 0), but a bool
+			// parameter only compiles from true or false, so the import came back as setVoiceOver(0) and failed to compile.
+			switch argValue {
+			case "0":
+				argValue = "false"
+			case "1":
+				argValue = "true"
+			}
 		}
 
 		arguments[i] = argValue
@@ -1631,16 +1700,42 @@ func matchAction(action *ShortcutAction) (name string, definition actionDefiniti
 		if def.overrideIdentifier != "" {
 			lookup = def.overrideIdentifier
 		}
+		if strings.ToLower(lookup) == "dnd.set" {
+			var focusName = focusActionName(action.WFWorkflowActionParameters)
+			if focusName == "" {
+				return "", actionDefinition{}
+			}
+			if focusAction, loaded := actions[focusName]; loaded {
+				return focusName, *focusAction
+			}
+		}
 		if splitActions, found := identifierMap[strings.ToLower(lookup)]; found {
 			matchSplitAction(&splitActions, action.WFWorkflowActionParameters, &name, &definition)
 			if name != "run" && name != "runSelf" {
 				return
 			}
-			var workflow = action.WFWorkflowActionParameters["WFWorkflow"].(map[string]interface{})
+			var workflow, hasWorkflow = action.WFWorkflowActionParameters["WFWorkflow"].(map[string]interface{})
+			// A Run Shortcut with no shortcut chosen has no WFWorkflow at all, and asserting it crashed the whole import. A Run Self with no output writes isSelf on its own, so that is kept as Run Self and anything else is a plain Run Shortcut.
+			if !hasWorkflow {
+				var selfFlag, _ = action.WFWorkflowActionParameters["isSelf"].(bool)
+				if selfFlag {
+					name = "runSelf"
+					definition = *actions["runSelf"]
+				} else if name == "runSelf" {
+					name = "run"
+					for _, candidate := range splitActions {
+						if candidate.identifier == "run" {
+							definition = *candidate.definition
+						}
+					}
+				}
+				return
+			}
 			if _, isSelf := workflow["isSelf"]; !isSelf {
 				return
 			}
-			if workflow["isSelf"].(bool) || action.WFWorkflowActionParameters["WFWorkflowName"] == basename {
+			var selfValue, _ = workflow["isSelf"].(bool)
+			if selfValue || action.WFWorkflowActionParameters["WFWorkflowName"] == basename {
 				name = "runSelf"
 				definition = *actions["runSelf"]
 			} else {

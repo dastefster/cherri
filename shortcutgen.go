@@ -440,7 +440,7 @@ func variableValueWithSerialization(variable varValue, serializationType string)
 			})
 		} else {
 			aggrandizements = append(aggrandizements, Aggrandizement{
-				PropertyUserInfo: 0,
+				PropertyUserInfo: genericPropertyUserInfo(variable.getAs),
 				Type:             "WFPropertyVariableAggrandizement",
 				PropertyName:     variable.getAs,
 			})
@@ -573,6 +573,27 @@ func makeAttachmentValues() {
 	}
 }
 
+// genericItemPropertyUserInfo is the internal key Shortcuts stores for each of the properties
+// every magic variable can carry (Name, File Size, ...), set alongside PropertyName so the
+// value keeps a text (or date/number) type instead of coming back as "Anything" with no comparison
+// operators. Confirmed from Shortcuts' own output; a property not in this map falls back to 0,
+// which is what left every one of these broken before this fix.
+var genericItemPropertyUserInfo = map[string]string{
+	"Name":               "WFItemName",
+	"File Size":          "WFFileSizeProperty",
+	"File Extension":     "WFFileExtensionProperty",
+	"File Path":          "WFFilePath",
+	"Creation Date":      "WFFileCreationDate",
+	"Last Modified Date": "WFFileModificationDate",
+}
+
+func genericPropertyUserInfo(propertyName string) any {
+	if userInfo, found := genericItemPropertyUserInfo[propertyName]; found {
+		return userInfo
+	}
+	return 0
+}
+
 func makeAggrandizement(valueType *tokenType, variable *varValue, getAs string) (aggrandizement Aggrandizement) {
 	switch *valueType {
 	case Dict:
@@ -592,6 +613,7 @@ func makeAggrandizement(valueType *tokenType, variable *varValue, getAs string) 
 		aggrandizement.DictionaryKey = getAs
 	} else {
 		aggrandizement.PropertyName = getAs
+		aggrandizement.PropertyUserInfo = genericPropertyUserInfo(getAs)
 	}
 
 	return aggrandizement
@@ -919,6 +941,44 @@ func makeArrayVariable(t *token) {
 	})
 }
 
+// addConditionParams writes the comparisons of an if or else if statement. Otherwise If is stored as the middle part of an If
+// statement that has a comparison of its own.
+func addConditionParams(conditionalParams map[string]any, cond WFConditions) {
+	if len(cond.conditions) == 1 || iosVersion < 18 {
+		var firstCondition = cond.conditions[0]
+		var firstArg = firstCondition.arguments[0]
+		conditionalParams["WFInput"] = map[string]any{
+			"Type":     "Variable",
+			"Variable": variableValue(firstArg.value.(varValue)),
+		}
+		var conditionCode = firstCondition.condition
+		if len(firstCondition.arguments) > 1 && firstCondition.arguments[1].valueType == Quantity {
+			switch conditionCode {
+			case conditions[GreaterThan]:
+				conditionCode = 1000
+			case conditions[LessThan]:
+				conditionCode = 1001
+			}
+		}
+		var inputType = inputEffectiveType(firstArg.value.(varValue))
+		if len(firstCondition.arguments) > 1 {
+			if choice, isChoice := conditionalLinkEnumeration(conditionCode, firstArg.value.(varValue), firstCondition.arguments[1]); isChoice {
+				// Shortcuts writes an empty string here next to the choice, so match it.
+				conditionalParams["WFConditionalActionString"] = ""
+				conditionalParams["WFLinkEnumeration"] = choice
+			} else {
+				conditionalParameterLegacy(conditionalParams, firstCondition.arguments[1], inputType)
+			}
+		}
+		if len(firstCondition.arguments) > 2 {
+			conditionalParameterLegacy(conditionalParams, firstCondition.arguments[2], inputType)
+		}
+		conditionalParams["WFCondition"] = conditionCode
+	} else {
+		conditionalParams["WFConditions"] = makeConditions(&cond)
+	}
+}
+
 func makeConditionalAction(t *token) {
 	var conditionalParams = map[string]any{
 		"GroupingIdentifier": t.ident,
@@ -926,41 +986,10 @@ func makeConditionalAction(t *token) {
 	switch t.valueType {
 	case If:
 		conditionalParams["WFControlFlowMode"] = startStatement
-
-		var cond = t.value.(WFConditions)
-		if len(cond.conditions) == 1 || iosVersion < 18 {
-			var firstCondition = cond.conditions[0]
-			var firstArg = firstCondition.arguments[0]
-			conditionalParams["WFInput"] = map[string]any{
-				"Type":     "Variable",
-				"Variable": variableValue(firstArg.value.(varValue)),
-			}
-			var conditionCode = firstCondition.condition
-			if len(firstCondition.arguments) > 1 && firstCondition.arguments[1].valueType == Quantity {
-				switch conditionCode {
-				case conditions[GreaterThan]:
-					conditionCode = 1000
-				case conditions[LessThan]:
-					conditionCode = 1001
-				}
-			}
-			var inputType = inputEffectiveType(firstArg.value.(varValue))
-			if len(firstCondition.arguments) > 1 {
-				if choice, isChoice := conditionalLinkEnumeration(conditionCode, firstArg.value.(varValue), firstCondition.arguments[1]); isChoice {
-					// Shortcuts writes an empty string here next to the choice, so match it.
-					conditionalParams["WFConditionalActionString"] = ""
-					conditionalParams["WFLinkEnumeration"] = choice
-				} else {
-					conditionalParameterLegacy(conditionalParams, firstCondition.arguments[1], inputType)
-				}
-			}
-			if len(firstCondition.arguments) > 2 {
-				conditionalParameterLegacy(conditionalParams, firstCondition.arguments[2], inputType)
-			}
-			conditionalParams["WFCondition"] = conditionCode
-		} else {
-			conditionalParams["WFConditions"] = makeConditions(&cond)
-		}
+		addConditionParams(conditionalParams, t.value.(WFConditions))
+	case ElseIf:
+		conditionalParams["WFControlFlowMode"] = statementPart
+		addConditionParams(conditionalParams, t.value.(WFConditions))
 	case Else:
 		conditionalParams["WFControlFlowMode"] = statementPart
 	case EndClosure:

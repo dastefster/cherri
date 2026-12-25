@@ -150,7 +150,8 @@ type WFConditionValue struct {
 }
 
 type WFConditionParam struct {
-	WFCondition               int             `plist:",omitempty"`
+	// Never omitempty: "is less than" is code 0, so omitting empties dropped the comparison from every < inside && or ||.
+	WFCondition               int
 	WFInput                   WFInputVariable `plist:",omitempty"`
 	WFConditionalActionString any             `plist:",omitempty"`
 	WFLinkEnumeration         any             `plist:",omitempty"`
