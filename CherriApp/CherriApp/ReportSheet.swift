@@ -1,6 +1,6 @@
 // ===================================
 // Report Sheet
-// v0.0.5 BUILD 2026-12-19 09:50
+// v0.0.6 BUILD 2026-12-21 16:28
 // The screen behind "Report this error" and the log's "Report an Issue": a note box, an optional email and shortcut link, an Include my code switch that starts off, and a preview of exactly what would be sent. Send saves the report on the phone and sends it to the signing server (ReportUploader), and the sheet then shows the report's ID, or says it will send later when the phone is offline or the server is down; Send by email instead opens the share sheet with the same text. Nothing leaves the phone unless the person taps one of the two.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -159,7 +159,7 @@ struct ReportSheet: View {
             Section {
                 Toggle("Include my code", isOn: $includeCode)
             } footer: {
-                Text("Sends what's in the editor so the problem can be reproduced. Off means your code is never sent.")
+                Text("Sends what's in the editor, and the code any shortcut action handed to the app (it shows on the log's lines), so the problem can be reproduced. Off means your code is never sent.")
                     .foregroundStyle(Color.helperText)
             }
 

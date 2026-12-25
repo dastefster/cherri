@@ -1,7 +1,7 @@
 // ===================================
 // Diagnostic Log
-// v0.0.4 BUILD 2026-12-17 06:28
-// The app's own rolling developer log: what Compile, Export, signing, Import and the Shortcuts actions did, with timings, sizes and error text, and never a shortcut's contents. Kept on the device in the shared App Group, trimmed to the last 500 lines and 24 hours, and read only by the Diagnostic Log screen and the report sheet. It is separate from the Shortcut Log (IntentLogStore), which belongs to the person's own shortcuts.
+// v0.0.5 BUILD 2026-12-21 16:26
+// The app's own rolling developer log: what Compile, Export, signing, Import and the Shortcuts actions did, with timings, sizes and error text, and, for the Make Shortcut action, the code it was given, kept as a separate detail that only goes into a report or a copy when the person asks for it (Include my code, Copy Log with Code). Kept on the device in the shared App Group, trimmed to the last 500 lines and 24 hours, and read only by the Diagnostic Log screen and the report sheet. It is separate from the Shortcut Log (IntentLogStore), which belongs to the person's own shortcuts.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -20,9 +20,36 @@ nonisolated struct DiagnosticEntry: Codable, Identifiable, Hashable, Sendable {
     let message: String
     // Kept as the raw string so a level a future version adds can't make an older build drop the whole line.
     let level: String?
+    // Long text that belongs to the line but would crowd the screen: the code a shortcut action was given. The log screen folds it under the line. A report or a copy leaves it out unless the person asked for code. Optional so lines written before it existed still read.
+    let detail: String?
 
     var logLevel: LogLevel {
         level.flatMap(LogLevel.init(rawValue:)) ?? .info
+    }
+}
+
+// What the log screen shows for a line: a headline that always fits, and a body that unfolds on a tap. A line gets a body when it carries a detail (code), when its message runs over more than one line, or when it is one line too long to read at a glance.
+nonisolated extension DiagnosticEntry {
+    private static let longMessage = 400
+    private static let headlineLength = 140
+
+    private var messageLines: [Substring] {
+        message.split(separator: "\n", omittingEmptySubsequences: false)
+    }
+
+    var headline: String {
+        if messageLines.count > 1 { return String(messageLines[0]) }
+        if detail == nil, message.count > Self.longMessage { return String(message.prefix(Self.headlineLength)) + "…" }
+        return message
+    }
+
+    var body: String? {
+        let rest = messageLines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = []
+        if !rest.isEmpty { parts.append(rest) }
+        if let detail, !detail.isEmpty { parts.append(detail) }
+        if parts.isEmpty { return detail == nil && message.count > Self.longMessage ? message : nil }
+        return parts.joined(separator: "\n\n")
     }
 }
 
@@ -40,6 +67,8 @@ nonisolated enum DiagnosticLog {
     private static let maxAge: TimeInterval = 24 * 60 * 60
     // Error text can be long (the compiler prints a whole doc block), so one line is capped and the log can't be flooded by a single failure.
     private static let maxMessageLength = 4_000
+    // Code can run longer than an error, so a detail gets a larger cap of its own.
+    private static let maxDetailLength = 20_000
     // Past this size the file is trimmed. Trimming also drops oldest lines until it is back under the target, so a run of huge errors can't leave it permanently over.
     private static let trimThreshold: UInt64 = 256 * 1024
     private static let trimTarget = 200 * 1024
@@ -56,7 +85,7 @@ nonisolated enum DiagnosticLog {
     // WRITE
     // ===================================
 
-    static func log(_ category: String, _ message: String, level: LogLevel = .info) {
+    static func log(_ category: String, _ message: String, level: LogLevel = .info, detail: String? = nil) {
         lock.lock()
         defer { lock.unlock() }
 
@@ -64,7 +93,7 @@ nonisolated enum DiagnosticLog {
 
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
-        let entry = DiagnosticEntry(id: UUID(), date: Date(), category: category, message: clean(message), level: level.rawValue)
+        let entry = DiagnosticEntry(id: UUID(), date: Date(), category: category, message: clean(message), level: level.rawValue, detail: detail.map(cleanDetail))
         guard var line = try? encoder.encode(entry) else { return }
         line.append(0x0A)
 
@@ -92,14 +121,34 @@ nonisolated enum DiagnosticLog {
     }
 
     // Redacts, then caps. Shortcut iCloud links never go in the log: a link is a way into someone's shortcut, so it only travels in a report when the person adds it themselves.
-    private static func clean(_ message: String) -> String {
-        let redacted = message.replacingOccurrences(
+    static func clean(_ message: String) -> String {
+        let redacted = redact(stripColorCodes(message, bare: true))
+        guard redacted.count > maxMessageLength else { return redacted }
+        return String(redacted.prefix(maxMessageLength)) + "\n…(cut at \(maxMessageLength) characters)"
+    }
+
+    // The same redaction with a larger cap, for the code that rides along on a line. Only real escape sequences are stripped here, since a bare "[0m" could be the person's own text.
+    static func cleanDetail(_ detail: String) -> String {
+        let redacted = redact(stripColorCodes(detail, bare: false))
+        guard redacted.count > maxDetailLength else { return redacted }
+        return String(redacted.prefix(maxDetailLength)) + "\n…(cut at \(maxDetailLength) characters)"
+    }
+
+    private static func redact(_ text: String) -> String {
+        text.replacingOccurrences(
             of: #"https://(?:www\.)?icloud\.com/shortcuts/[A-Za-z0-9]+"#,
             with: "<iCloud link>",
             options: .regularExpression
         )
-        guard redacted.count > maxMessageLength else { return redacted }
-        return String(redacted.prefix(maxMessageLength)) + "\n…(cut at \(maxMessageLength) characters)"
+    }
+
+    // The compiler colors its errors with terminal codes. They mean nothing here and showed up as a stray "[0m" in the log. The escape character itself is invisible, so a message strips it with or without it.
+    private static func stripColorCodes(_ text: String, bare: Bool) -> String {
+        text.replacingOccurrences(
+            of: bare ? #"\x{1B}?\[[0-9;]{1,5}m"# : #"\x{1B}\[[0-9;]{1,5}m"#,
+            with: "",
+            options: .regularExpression
+        )
     }
 
     // Caller holds the lock.
@@ -170,13 +219,19 @@ nonisolated enum DiagnosticLog {
     }
 
     // The log as plain text for sharing and for the report: time, level, category, message. Continuation lines of a long message are indented four spaces so each entry still reads as one block without pushing the text across the page.
-    static func text(of entries: [DiagnosticEntry]) -> String {
+    // A line's detail (code) is left out unless includeDetail is true, which only happens when the person asked for it: Include my code on a report, or Copy Log with Code.
+    static func text(of entries: [DiagnosticEntry], includeDetail: Bool = false) -> String {
         return entries.map { entry in
             let when = clock(entry.date)
             let word = entry.logLevel.shortWord.padding(toLength: 5, withPad: " ", startingAt: 0)
             let category = entry.category.padding(toLength: 7, withPad: " ", startingAt: 0)
             let message = entry.message.replacingOccurrences(of: "\n", with: "\n    ")
-            return "\(when) \(word) \(category) \(message)"
+            var line = "\(when) \(word) \(category) \(message)"
+            if includeDetail, let detail = entry.detail {
+                let indented = detail.split(separator: "\n", omittingEmptySubsequences: false).map { "    " + $0 }.joined(separator: "\n")
+                line += "\n    Code:\n" + indented
+            }
+            return line
         }
         .joined(separator: "\n")
     }

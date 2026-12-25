@@ -1,6 +1,6 @@
 // ===================================
 // Make Shortcut From Cherri Code Intent
-// v0.0.4 BUILD 2026-12-17 17:21
+// v0.0.7 BUILD 2026-12-21 16:27
 // A Shortcuts action that compiles Cherri code, signs it the way Export does, and returns the finished .shortcut file, so a shortcut can hand it straight to the Shortcuts import screen without opening the app.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
 nonisolated enum MakeShortcutError: Error, CustomLocalizedStringResourceConvertible {
     case emptyCode
     case compile(String)
+    case nothingToBuild(String)
     case signing(String)
 
     var localizedStringResource: LocalizedStringResource {
@@ -26,6 +27,8 @@ nonisolated enum MakeShortcutError: Error, CustomLocalizedStringResourceConverti
             return "There's no code to build. Pass Cherri code into this action."
         case .compile(let message):
             return "Cherri couldn't compile this code: \(message)"
+        case .nothingToBuild(let message):
+            return "Cherri didn't build a shortcut. \(message)"
         case .signing(let message):
             return "Cherri compiled the code but couldn't sign it. \(message)"
         }
@@ -58,7 +61,7 @@ struct MakeShortcutFromCherriCodeIntent: AppIntent {
         let source = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !source.isEmpty else { throw MakeShortcutError.emptyCode }
         let name = Self.shortcutName(from: source)
-        DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: started (\(source.split(separator: "\n", omittingEmptySubsequences: false).count) lines)")
+        DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: started (\(source.split(separator: "\n", omittingEmptySubsequences: false).count) lines)", detail: source)
 
         // Compiled off the main thread, the same way Export does it.
         let plist: Data
@@ -74,6 +77,17 @@ struct MakeShortcutFromCherriCodeIntent: AppIntent {
             DiagnosticLog.log("compile", "Failed (Make Shortcut action): \(error.localizedDescription)", level: .error)
             Self.debugLog("compile failed for \"\(name)\": \(error.localizedDescription)")
             throw MakeShortcutError.compile(error.localizedDescription)
+        }
+
+        // Code made only of "// MISSING:" comments compiles without error into a shortcut with nothing in it. Handing that back looked like a success, so say what is missing instead.
+        if EmptyShortcutCheck.actionCount(inPlist: plist) == 0 {
+            let message = EmptyShortcutCheck.message(for: source)
+            DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: nothing to build. \(message)", level: .error)
+            throw MakeShortcutError.nothingToBuild(message)
+        }
+
+        if EmptyShortcutCheck.triggerCount(inPlist: plist) > 0 {
+            DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: \(EmptyShortcutCheck.triggerNotice)")
         }
 
         // The same signer Export uses, so "My Mac" never falls back to the developer's server.

@@ -1,6 +1,6 @@
 // ===================================
 // Report Payload
-// v0.0.1 BUILD 2026-12-17 06:28
+// v0.0.2 BUILD 2026-12-21 16:28
 // What a bug report contains and how it is put together: the versions and device, the Diagnostic Log, the error being reported, and the few things the person chooses to add. Nothing from the person's shortcuts is included unless they turn on Include my code. The same payload is what the signing server's /report endpoint receives, and its text form is what the preview and the email fallback show.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -36,6 +36,8 @@ nonisolated struct ReportSnapshot: Sendable {
     var device: String
     var signing: String
     var log: String
+    // The same log with the code its lines carry. Only used when the person turned on Include my code.
+    var logWithCode: String
     var logEntries: Int
 }
 
@@ -62,6 +64,7 @@ enum ReportBuilder {
 
         let entries = DiagnosticLog.read()
         let text = DiagnosticLog.text(of: entries)
+        let textWithCode = DiagnosticLog.text(of: entries, includeDetail: true)
 
         return ReportSnapshot(
             app: "\(version) (\(build))",
@@ -70,6 +73,7 @@ enum ReportBuilder {
             device: DiagnosticLog.deviceModel,
             signing: LocalSigner.usesMac ? "My Mac" : "Cherri Server",
             log: text.count > maxLogCharacters ? String(text.suffix(maxLogCharacters)) : text,
+            logWithCode: textWithCode.count > maxLogCharacters ? String(textWithCode.suffix(maxLogCharacters)) : textWithCode,
             logEntries: entries.count
         )
     }
@@ -78,7 +82,7 @@ enum ReportBuilder {
     // PAYLOAD
     // ===================================
 
-    // code is nil unless the person turned the switch on, and that is the only way code ever gets into a report.
+    // code is nil unless the person turned the switch on, and that is the only way code ever gets into a report. The code kept on log lines follows the same rule: the log without it goes when the switch is off.
     static func payload(snapshot: ReportSnapshot, error: String?, note: String, email: String, link: String, code: String?) -> ReportPayload {
         ReportPayload(
             app: snapshot.app,
@@ -90,7 +94,7 @@ enum ReportBuilder {
             email: validEmail(email),
             icloudLink: validLink(link),
             error: error.flatMap(nonEmpty).map { String($0.prefix(maxErrorCharacters)) },
-            log: snapshot.log,
+            log: code != nil ? snapshot.logWithCode : snapshot.log,
             includesCode: code != nil,
             code: code.map { String($0.prefix(maxCodeCharacters)) }
         )

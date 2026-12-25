@@ -21,5 +21,25 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Cherri Shortcuts uses the camera only to scan the pairing QR code that Cherri Helper shows on your Mac.</string>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.shortcut</string>
+			<key>UTTypeDescription</key>
+			<string>Shortcut</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>shortcut</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

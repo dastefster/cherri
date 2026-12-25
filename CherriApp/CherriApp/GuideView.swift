@@ -1,7 +1,7 @@
 // ===================================
 // In-App Guide
-// v0.0.15 BUILD 2026-11-18 19:01
-// Basic documentation sheet: getting started, Cherri syntax basics, the Actions picker, Compile vs Export, troubleshooting, and credits. Content lives in the guideSections array so it can be edited without touching layout code.
+// v0.0.19 BUILD 2026-12-21 21:02
+// Basic documentation sheet: getting started, Cherri syntax basics, the Actions picker, Compile vs Export, automations, troubleshooting, and credits. Content lives in the guideSections array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -73,6 +73,7 @@ let guideSections: [GuideSection] = [
         .text("**From the app.** In the Shortcuts app, open a shortcut's share menu and tap **Copy iCloud Link**. Come back here, tap **Import**, tap **Paste**, then tap **Import** again."),
         .text("**From the share sheet.** In the Shortcuts app, tap **Share** on a shortcut and choose **Cherri Shortcuts** in the share sheet (swipe the row, or tap More, if you don't see it). Cherri Shortcuts opens and imports the shortcut by itself."),
         .text("If your editor already has code, the app asks before replacing it. An empty editor, or the untouched starter code, is replaced without asking."),
+        .text("Automation triggers come across as `#trigger` lines. The Automation switch, Confirm Before Run and places aren't stored in the shortcut, so they aren't imported."),
         .text("Import needs an internet connection, because the app asks iCloud for the shortcut behind the link."),
         .tip("Shortcuts may ask you to **Create iCloud Link** first. Tap **Share** to continue. Anyone who has that link can view the shortcut."),
     ]),
@@ -84,6 +85,17 @@ let guideSections: [GuideSection] = [
         .text("**glyph** is the icon shown on the shortcut. `apple` and `hammer` are two examples."),
         .tip("All three lines are optional. Use only the ones you want."),
     ]),
+    GuideSection(id: "automations", title: "Automations", symbol: "bolt.circle", blocks: [
+        .text("An **automation** starts a shortcut by itself, like when your phone connects to CarPlay. In Cherri, write one with a `#trigger` line near the top, above your actions."),
+        .code("#trigger bluetooth disconnect \"JBL Vibe Beam 2\"\n#trigger carplay connect\n#trigger lowPower on\n#trigger airplane both\n#trigger focus \"Driving\" enable\n\nalert(\"Hello\")"),
+        .text("You can add as many triggers as you like. The shortcut runs when **any** of them happens."),
+        .text("**Triggers Cherri can write:** `bluetooth`, `carplay`, `charging`, `wifi`, `battery`, `screenshot`, `lowPower`, `airplane` and `focus`. `stageManager` and `display` exist too, but only on a Mac."),
+        .text("**Bluetooth** can name devices in quotes, separated by commas. Leave them off to choose in Shortcuts."),
+        .text("**Focus** takes one mode in quotes, then `enable` (when it turns on), `disable` (when it turns off) or `both`. The modes are \"Do Not Disturb\", \"Personal\", \"Driving\", \"Study\", \"Reduce Interruptions\", \"Sleep\", \"Work\", \"Fitness\", \"Gaming\", \"Mindfulness\" and \"Reading\". The mode also has to be set up in Settings on your phone."),
+        .text("**Values.** `bluetooth`, `carplay`, `charging` and `display` take `connect`, `disconnect` or `both`. `lowPower`, `airplane` and `stageManager` take `on`, `off` or `both`. `wifi` takes `joined`, `disconnected` or `both`. `screenshot` takes `photos`, `files` or `clipboard`, and `battery` takes a percentage."),
+        .tip("Shortcuts adds every imported automation **switched off**, and no code can change that. Open the shortcut and turn each trigger on. The **Automation** and **Confirm Before Run** switches, and places for Arrive and Leave, are kept on your device, so Cherri can't set them."),
+        .text("Other triggers, like Time of Day, Arrive, Leave, App and Focus modes you made yourself, aren't supported yet. When you import a shortcut that has one, it appears as a `//` comment so you can see it was there."),
+    ]),
     GuideSection(id: "trouble", title: "Troubleshooting", symbol: "wrench.and.screwdriver", blocks: [
         .text("**Export spins forever after choosing Save to Files.** Force-quit Cherri Shortcuts and reopen it, then pick the **Shortcuts** icon instead."),
         .text("**Shortcuts shows an \"Unknown action\" with an Update Shortcuts button.** The action needs a newer iOS than the one you're running. Some Photos actions need iOS 27."),
@@ -92,6 +104,8 @@ let guideSections: [GuideSection] = [
         .text("**Import says iCloud couldn't find the shortcut.** The link may be old, or sharing may be off. Copy a fresh iCloud link and try again. A link you shared a moment ago can take a few seconds to appear, so the app waits and tries again before it gives up."),
         .text("**Import says some actions aren't supported yet.** The shortcut still imports. The actions Cherri Shortcuts doesn't know are kept in your code as `rawAction` lines. They may lose their settings or not work once compiled. Tap **Tell Support** to report them."),
         .text("**Export fails or can't reach the signing server.** Export needs the signing server to be online. If Signing is set to My Mac, check that Cherri Helper is running on your Mac, that both devices are on the same Wi-Fi, and that the Mac is signed in to iCloud. Compile always works, so you can still check your code."),
+        .text("**My automation never runs.** Shortcuts adds imported automations switched off. Open the shortcut and turn each trigger on. Triggers that need a choice you haven't made yet, like a place, a time or an NFC tag, stay greyed out until you make it."),
+        .text("**Export says nothing was built.** The code has no actions, or the AI wrote `MISSING` notes because Cherri can't do part of the request yet. The message lists what is missing."),
         .text("**Error messages are long.** The red line under the editor is the important one. Tap **Show details** for the rest, or **Copy full message** to send it to me."),
     ]),
     GuideSection(id: "about", title: "About", symbol: "info.circle", blocks: [

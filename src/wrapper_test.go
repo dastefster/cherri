@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.9 BUILD 2026-10-25 06:40
+// v0.0.32 BUILD 2026-12-25 00:14
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -675,5 +675,346 @@ func TestLogStepAttachments(t *testing.T) {
 	}
 	if strings.Contains(string(without), "<key>attachments</key>") {
 		t.Fatalf("an omitted attachments parameter was written anyway:\n%s", without)
+	}
+}
+
+// A trigger from one compile must never show up in the next one. The app keeps one compiler running, so triggers that
+// were not cleared piled up across compiles and came back after the editor was cleared.
+func TestTriggersDoNotCarryOverBetweenCompiles(t *testing.T) {
+	var count = func(out []byte) int { return strings.Count(string(out), "<key>WFTriggerIdentifier</key>") }
+
+	var first, firstErr = Compile("#trigger screenshot photos\n\nalert(\"one\")\n", "Shortcut")
+	if firstErr != nil || count(first) != 1 {
+		t.Fatalf("first compile: err=%v triggers=%d, want 1", firstErr, count(first))
+	}
+
+	var second, secondErr = Compile("#trigger bluetooth connect\n\nalert(\"two\")\n", "Shortcut")
+	if secondErr != nil || count(second) != 1 || strings.Contains(string(second), "WFScreenshotTrigger") {
+		t.Fatalf("second compile: err=%v triggers=%d, want only the Bluetooth trigger", secondErr, count(second))
+	}
+
+	var third, thirdErr = Compile("#trigger bluetooth connect\n\nalert(\"two\")\n", "Shortcut")
+	if thirdErr != nil || count(third) != 1 {
+		t.Fatalf("same code twice: err=%v triggers=%d, want 1", thirdErr, count(third))
+	}
+
+	var none, noneErr = Compile("alert(\"three\")\n", "Shortcut")
+	if noneErr != nil || count(none) != 0 {
+		t.Fatalf("code with no trigger: err=%v triggers=%d, want 0", noneErr, count(none))
+	}
+}
+
+// ===================================
+// TRIGGERS SURVIVE AN IMPORT
+// ===================================
+
+// Importing used to drop every automation trigger without a word, because the decompiler never read them.
+func TestTriggersSurviveAnImport(t *testing.T) {
+	var lines = []string{
+		"#trigger screenshot photos, clipboard",
+		"#trigger battery 20",
+		"#trigger stageManager both",
+		"#trigger wifi disconnected",
+		"#trigger bluetooth disconnect",
+		"#trigger display both",
+		"#trigger charging connect",
+		"#trigger carplay both",
+		"#trigger carplay disconnect",
+		"#trigger lowPower off",
+		"#trigger airplane on",
+		"#trigger arrive",
+		"#trigger arrive 16:00 to 21:00",
+		"#trigger leave",
+		"#trigger leave 06:30 to 08:30",
+		"#trigger email",
+		"#trigger email sender \"a@example.com\"",
+		"#trigger email subject \"hello there\"",
+		"#trigger email sender \"a@example.com\" subject \"hi\" account \"work\" \"11111111-2222-3333-4444-555555555555\" recipient \"b@example.com\"",
+		"#trigger email sender \"a@example.com\", \"b@example.com\"",
+		"#trigger email subject \"hi\" sender \"a@example.com\", \"b@example.com\" recipient \"c@example.com\"",
+		"#trigger nfc",
+		"#trigger wallet",
+		"#trigger wallet category food, shopping, travel, services, entertainment, health, transportation",
+		"#trigger wallet category health",
+		"#trigger wallet card \"One\" \"abc=\", \"Two\" \"def=\" category travel",
+		"#trigger wallet merchant \"Pay\"",
+		"#trigger wallet merchant \"Apple\", \"Pay\"",
+		"#trigger wallet merchant \"Shop\" \"mapsBrand-1\", \"Pay\"",
+		"#trigger notification",
+		"#trigger notification \"com.apple.shortcuts\"",
+		"#trigger notification \"com.sindresorhus.Actions\", \"com.apple.weather\" title \"TitleTest\" subtitle \"SubTest\" message \"MsgTest\"",
+		"#trigger notification title \"Title filter only test\"",
+		"#trigger sound",
+		"#trigger sound dog",
+		"#trigger sound appliance, babyCrying, fireAlarm, doorbell, cough, kettle, smokeAlarm, cat, carHorn, waterRunning, dog, shouting, siren, glassBreaking, doorKnock",
+		"#trigger app",
+		"#trigger app closed",
+		"#trigger app \"com.anthropic.claude\" opened",
+		"#trigger app \"com.apple.MobileAddressBook\", \"com.sindresorhus.Actions\" closed",
+		"#trigger app \"md.obsidian\" both",
+		"#trigger keyboard connect",
+		"#trigger keyboard disconnect",
+		"#trigger keyboard both",
+		"#trigger message",
+		"#trigger message sender \"+1 555 555 0100\"",
+		"#trigger message sender \"+1 555 555 0100\", \"a@example.com\"",
+		"#trigger message contains \"hello, there\"",
+		"#trigger message sender \"+1 555 555 0100\" contains \"hi\"",
+		"#trigger message contains \"hi\" sender \"+1 555 555 0100\", \"+1 555 555 0101\"",
+		"#trigger sleep",
+		"#trigger sleep bedtime",
+		"#trigger sleep wakeUp",
+		"#trigger alarm",
+		"#trigger alarm stopped",
+		"#trigger alarm wakeUp",
+		"#trigger alarm snoozed wakeUp",
+		"#trigger alarm stopped \"7:00 AM\" \"11111111-2222-3333-4444-555555555555\"",
+		"#trigger time",
+		"#trigger time 14:07",
+		"#trigger time sunset 15m before",
+		"#trigger time sunrise 1h after every 2 days",
+		"#trigger time 14:07 every 3 weeks on mon, wed, fri",
+		"#trigger time 14:07 every month on 9, 19",
+		"#trigger time 14:07 every month on third thu",
+		"#trigger time 14:07 every 5 years in mar, jul on last weekday",
+	}
+
+	for _, line := range lines {
+		var compiled, compileErr = Compile(line+"\n\nalert(\"hi\")\n", "Shortcut")
+		if compileErr != nil {
+			t.Fatalf("%s: compile: %v", line, compileErr)
+		}
+
+		var decompiled, decompileErr = Decompile(compiled, "Shortcut")
+		if decompileErr != nil {
+			t.Fatalf("%s: decompile: %v", line, decompileErr)
+		}
+		if !strings.Contains(decompiled, line+"\n") {
+			t.Errorf("%s: trigger missing from the import:\n%s", line, decompiled)
+		}
+
+		var again, againErr = Compile(decompiled, "Shortcut")
+		if againErr != nil || strings.Count(string(again), "<key>WFTriggerIdentifier</key>") != 1 {
+			t.Errorf("%s: recompiling the import: err=%v\n%s", line, againErr, decompiled)
+		}
+	}
+
+	var none, noneErr = Decompile(mustCompile(t, "alert(\"hi\")\n"), "Shortcut")
+	if noneErr != nil || strings.Contains(none, "#trigger") {
+		t.Errorf("no trigger in, got: err=%v\n%s", noneErr, none)
+	}
+}
+
+// A Bluetooth automation as Shortcuts exports it, with a setting Cherri has never seen and a trigger type it doesn't know.
+func TestImportKeepsWhatItCannotExpressAsAComment(t *testing.T) {
+	var plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>WFWorkflowActions</key><array><dict><key>WFWorkflowActionIdentifier</key><string>is.workflow.actions.alert</string><key>WFWorkflowActionParameters</key><dict><key>WFAlertActionMessage</key><string>hi</string></dict></dict></array>
+<key>WFWorkflowTriggers</key><array>
+<dict><key>WFTriggerIdentifier</key><string>WFBluetoothTrigger</string><key>WFTriggerSerializedParameters</key><dict><key>WFSelectedDevices</key><string>JBL Vibe Beam 2</string><key>WFSomethingNew</key><string>x</string></dict><key>WFTriggerUUID</key><string>11111111-1111-1111-1111-111111111111</string></dict>
+<dict><key>WFTriggerIdentifier</key><string>WFSomeFutureTrigger</string><key>WFTriggerSerializedParameters</key><dict/><key>WFTriggerUUID</key><string>22222222-2222-2222-2222-222222222222</string></dict>
+</array></dict></plist>`
+
+	var decompiled, err = Decompile([]byte(plist), "Shortcut")
+	if err != nil {
+		t.Fatalf("decompile: %v", err)
+	}
+	for _, want := range []string{"#trigger bluetooth connect \"JBL Vibe Beam 2\"\n", "WFSomethingNew = x", "WFSomeFutureTrigger"} {
+		if !strings.Contains(decompiled, want) {
+			t.Errorf("import is missing %q:\n%s", want, decompiled)
+		}
+	}
+}
+
+func mustCompile(t *testing.T, source string) []byte {
+	var out, err = Compile(source, "Shortcut")
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	return out
+}
+
+// ===================================
+// BLUETOOTH DEVICES
+// ===================================
+
+// The shapes below come from real exports: one device is stored as plain text, several as a list.
+func TestBluetoothTriggerDevices(t *testing.T) {
+	var single = mustCompile(t, "#trigger bluetooth disconnect \"JBL Vibe Beam 2\"\n\nalert(\"hi\")\n")
+	var singleText = string(single)
+	if !strings.Contains(singleText, "<key>WFBluetoothConnectionType</key><string>disconnect</string><key>WFSelectedDevices</key><string>JBL Vibe Beam 2</string>") {
+		t.Errorf("one device should be plain text:\n%s", singleText)
+	}
+
+	var several = mustCompile(t, "#trigger bluetooth both \"JBL Vibe Beam 2\", \"KW-V850BT\"\n\nalert(\"hi\")\n")
+	if !strings.Contains(string(several), "<key>WFSelectedDevices</key><array><string>JBL Vibe Beam 2</string><string>KW-V850BT</string></array>") {
+		t.Errorf("several devices should be a list:\n%s", several)
+	}
+
+	// Names, quotes and a bare trigger all come back the way they were written.
+	for _, line := range []string{
+		"#trigger bluetooth disconnect \"JBL Vibe Beam 2\"",
+		"#trigger bluetooth both \"JBL Vibe Beam 2\", \"KW-V850BT\"",
+		"#trigger bluetooth connect \"Stefan's \\\"Pods\\\"\"",
+		"#trigger bluetooth connect",
+	} {
+		var decompiled, err = Decompile(mustCompile(t, line+"\n\nalert(\"hi\")\n"), "Shortcut")
+		if err != nil || !strings.Contains(decompiled, line+"\n") {
+			t.Errorf("%s: came back as err=%v\n%s", line, err, decompiled)
+		}
+	}
+
+	for source, want := range map[string]string{
+		"#trigger bluetooth connect JBL\n\nalert(\"hi\")\n":         "Expected a quoted name",
+		"#trigger bluetooth connect \"JBL\n\nalert(\"hi\")\n":       "Unterminated device name",
+		"#trigger bluetooth connect \"A\" \"B\"\n\nalert(\"hi\")\n": "Expected ','",
+		"#trigger bluetooth sometimes \"A\"\n\nalert(\"hi\")\n":     "Invalid bluetooth connection type",
+	} {
+		var _, err = Compile(source, "Shortcut")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want an error containing %q, got %v", source, want, err)
+		}
+	}
+}
+
+// Shortcuts lets one shortcut hold several triggers, which run as "or".
+func TestSeveralTriggersInOneShortcut(t *testing.T) {
+	var source = "#trigger bluetooth disconnect \"JBL Vibe Beam 2\"\n#trigger bluetooth connect \"KW-V850BT\"\n#trigger screenshot photos\n\nalert(\"hi\")\n"
+	var out = mustCompile(t, source)
+	if got := strings.Count(string(out), "<key>WFTriggerIdentifier</key>"); got != 3 {
+		t.Fatalf("want 3 triggers, got %d", got)
+	}
+
+	var decompiled, err = Decompile(out, "Shortcut")
+	if err != nil {
+		t.Fatalf("decompile: %v", err)
+	}
+	for _, want := range []string{"#trigger bluetooth disconnect \"JBL Vibe Beam 2\"\n", "#trigger bluetooth connect \"KW-V850BT\"\n", "#trigger screenshot photos\n"} {
+		if !strings.Contains(decompiled, want) {
+			t.Errorf("import is missing %q:\n%s", want, decompiled)
+		}
+	}
+}
+
+// The real batch export had CarPlay as "both", Low Power Mode and Airplane Mode as "off".
+func TestImportsTheSimpleBatchTriggers(t *testing.T) {
+	var triggers = map[string]string{
+		"WFCarPlayConnectionTrigger": "<key>WFCarPlayConnectionType</key><string>both</string>",
+		"WFLowPowerModeTrigger":      "<key>WFLowPowerModeType</key><string>off</string>",
+		"WFAirplaneModeTrigger":      "<key>WFAirplaneModeType</key><string>off</string>",
+	}
+	var body strings.Builder
+	for identifier, param := range triggers {
+		body.WriteString("<dict><key>WFTriggerIdentifier</key><string>" + identifier + "</string><key>WFTriggerSerializedParameters</key><dict>" + param + "</dict><key>WFTriggerUUID</key><string>11111111-1111-1111-1111-111111111111</string></dict>")
+	}
+	var plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>WFWorkflowActions</key><array><dict><key>WFWorkflowActionIdentifier</key><string>is.workflow.actions.alert</string><key>WFWorkflowActionParameters</key><dict><key>WFAlertActionMessage</key><string>hi</string></dict></dict></array><key>WFWorkflowTriggers</key><array>` + body.String() + `</array></dict></plist>`
+
+	var decompiled, err = Decompile([]byte(plist), "Shortcut")
+	if err != nil {
+		t.Fatalf("decompile: %v", err)
+	}
+	for _, want := range []string{"#trigger carplay both\n", "#trigger lowPower off\n", "#trigger airplane off\n"} {
+		if !strings.Contains(decompiled, want) {
+			t.Errorf("import is missing %q:\n%s", want, decompiled)
+		}
+	}
+}
+
+// Real exports: a fresh Airplane Mode or Low Power Mode trigger has no value key at all, which means "on". Turning off writes "off" and ticking both writes "both".
+func TestStateTriggersLeaveOutTheDefault(t *testing.T) {
+	for _, trigger := range []struct{ name, key string }{{"airplane", "WFAirplaneModeType"}, {"lowPower", "WFLowPowerModeType"}} {
+		for _, state := range []string{"on", "off", "both"} {
+			var line = "#trigger " + trigger.name + " " + state
+			var compiled = string(mustCompile(t, line+"\n\nalert(\"hi\")\n"))
+			var hasKey = strings.Contains(compiled, "<key>"+trigger.key+"</key>")
+			if hasKey == (state == "on") {
+				t.Errorf("%s: value key present=%v", line, hasKey)
+			}
+			if state != "on" && !strings.Contains(compiled, "<key>"+trigger.key+"</key><string>"+state+"</string>") {
+				t.Errorf("%s: wrong value in:\n%s", line, compiled)
+			}
+
+			var decompiled, err = Decompile([]byte(compiled), "Shortcut")
+			if err != nil || !strings.Contains(decompiled, line+"\n") {
+				t.Errorf("%s: came back as err=%v\n%s", line, err, decompiled)
+			}
+		}
+	}
+}
+
+// ===================================
+// FOCUS TRIGGER
+// ===================================
+
+// Identifiers and event values below come from real exports of Do Not Disturb, Personal, Driving, Study, Reduce Interruptions, Sleep, Work, Fitness, Gaming, Mindfulness and Reading.
+func TestFocusTrigger(t *testing.T) {
+	var ids = map[string]string{
+		"Do Not Disturb":       "com.apple.donotdisturb.mode.default",
+		"Personal":             "com.apple.focus.personal-time",
+		"Driving":              "com.apple.donotdisturb.mode.driving",
+		"Study":                "com.apple.donotdisturb.mode.graduationcapfill",
+		"Reduce Interruptions": "com.apple.focus.reduce-interruptions",
+		"Sleep":                "com.apple.sleep.sleep-mode",
+		"Work":                 "com.apple.focus.work",
+		"Fitness":              "com.apple.donotdisturb.mode.workout",
+		"Gaming":               "com.apple.focus.gaming",
+		"Mindfulness":          "com.apple.focus.mindfulness",
+		"Reading":              "com.apple.focus.reading",
+	}
+
+	for mode, id := range ids {
+		for _, event := range []string{"enable", "disable", "both"} {
+			var line = "#trigger focus \"" + mode + "\" " + event
+			var compiled = mustCompile(t, line+"\n\nalert(\"hi\")\n")
+			if !strings.Contains(string(compiled), "<key>Identifier</key><string>"+id+"</string>") {
+				t.Errorf("%s: wrong identifier in:\n%s", line, compiled)
+			}
+			// An untouched Shortcuts trigger has no event key at all, which means "turned on".
+			if hasEvent := strings.Contains(string(compiled), "<key>WFFocusEvent</key>"); hasEvent == (event == "enable") {
+				t.Errorf("%s: event key present=%v", line, hasEvent)
+			}
+
+			var decompiled, err = Decompile(compiled, "Shortcut")
+			if err != nil || !strings.Contains(decompiled, line+"\n") {
+				t.Errorf("%s: came back as err=%v\n%s", line, err, decompiled)
+			}
+		}
+	}
+
+	var bare, bareErr = Decompile(mustCompile(t, "#trigger focus \"Driving\"\n\nalert(\"hi\")\n"), "Shortcut")
+	if bareErr != nil || !strings.Contains(bare, "#trigger focus \"Driving\" enable\n") {
+		t.Errorf("no event written: err=%v\n%s", bareErr, bare)
+	}
+
+	for source, want := range map[string]string{
+		"#trigger focus \"Gym Time\"\n\nalert(\"hi\")\n":      "Invalid focus mode",
+		"#trigger focus Driving\n\nalert(\"hi\")\n":           "Expected a quoted Focus mode",
+		"#trigger focus \"Driving\" often\n\nalert(\"hi\")\n": "Invalid focus event",
+		"#trigger focus \"Driving\n\nalert(\"hi\")\n":         "Unterminated Focus mode",
+	} {
+		var _, err = Compile(source, "Shortcut")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want an error containing %q, got %v", source, want, err)
+		}
+	}
+
+	// A mode Cherri hasn't been taught (a custom one, say) must stay visible instead of vanishing.
+	var plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>WFWorkflowActions</key><array><dict><key>WFWorkflowActionIdentifier</key><string>is.workflow.actions.alert</string><key>WFWorkflowActionParameters</key><dict><key>WFAlertActionMessage</key><string>hi</string></dict></dict></array><key>WFWorkflowTriggers</key><array><dict><key>WFTriggerIdentifier</key><string>WFUserFocusActivityTrigger</string><key>WFTriggerSerializedParameters</key><dict><key>WFFocusMode</key><dict><key>DisplayString</key><string>Gym Time</string><key>Identifier</key><string>com.apple.focus.custom.1234</string></dict></dict><key>WFTriggerUUID</key><string>11111111-1111-1111-1111-111111111111</string></dict></array></dict></plist>`
+	var custom, customErr = Decompile([]byte(plist), "Shortcut")
+	if customErr != nil || !strings.Contains(custom, "Gym Time") || strings.Contains(custom, "#trigger focus") {
+		t.Errorf("unknown Focus mode: err=%v\n%s", customErr, custom)
+	}
+}
+
+func TestWalletTriggerNeedsAnID(t *testing.T) {
+	for _, line := range []string{"#trigger wallet card \"Apple Cash\"", "#trigger wallet merchant \"7-Eleven\""} {
+		if _, err := Compile(line+"\nshow(\"x\")\n", "Wallet"); err == nil || !strings.Contains(err.Error(), "in Shortcuts") {
+			t.Fatalf("%s: got %v", line, err)
+		}
 	}
 }

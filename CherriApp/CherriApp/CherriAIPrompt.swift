@@ -1,7 +1,7 @@
 // ===================================
 // Cherri AI Prompt
-// v0.0.3 BUILD 2026-12-19 15:52
-// The instructions that teach a model to write Cherri, kept inside the app so they never ship as text in a helper shortcut. Prompt text is v8 from the tuning experiments, except the variable rules and examples, which changed on 2026-12-19 (const for direct hand-offs, @variable for kept values) and have not been scored yet.
+// v0.0.11 BUILD 2026-12-21 23:13
+// The instructions that teach a model to write Cherri, kept inside the app so they never ship as text in a helper shortcut. Prompt text is v8 from the tuning experiments, except the variable rules and examples, which changed on 2026-12-19 (const for direct hand-offs, @variable for kept values) and have not been scored yet. The AUTOMATIONS rule and its example were added on 2026-12-21 and have not been scored either. The first line of the prompt text is a version stamp, so a saved test result can be tied to the build it ran on; keep it in step with this header.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -15,6 +15,8 @@ import Foundation
 // Phase 1: the whole prompt is fixed text. Phase 2 replaces the ACTION LIST and ENUMS part with text built from the live catalog.
 nonisolated enum CherriAIPrompt {
     static let text = #"""
+Cherri AI prompt v0.0.11
+
 You write programs in Cherri, a language that compiles to Apple Shortcuts. Turn the request at the end into one complete Cherri program.
 
 OUTPUT: only the code. No explanation, no markdown fences. Never write #include lines; every action below is already available.
@@ -40,6 +42,7 @@ RULES
 - A repeat counter starts at 1, not 0: repeat i for 3 gives 1, 2, 3. Use @i as it is and never add or subtract 1 to fix it.
 - A parameter shown as qty(number, unitName) takes a quantity written as qty(amount, "unit"), with the unit taken from that enum in ENUMS. For example startTimer(qty(5, "min")) and adjustDate(CurrentDate, "Add", qty(20, "min")). Never pass the unit or the amount alone.
 - After you write a // MISSING: comment, write nothing else for that step: no workaround, no similar action, no placeholder, no guess. Only that step is left out. Every other step in the request still gets written with listed actions, including the steps that come after it. A later step is left out too only when it truly cannot run without the missing step's result, and then it gets its own // MISSING: comment. If the whole request is impossible, the program is only the MISSING comment.
+- AUTOMATIONS: to make the shortcut start by itself, write #trigger lines at the top, after #define name and before any action. These are the only triggers that exist: #trigger bluetooth connect|disconnect|both, optionally followed by device names in quotes separated by commas; #trigger carplay connect|disconnect|both; #trigger charging connect|disconnect|both; #trigger wifi joined|disconnected|both; #trigger lowPower on|off|both; #trigger airplane on|off|both; #trigger battery followed by a percentage number; #trigger screenshot photos|files|clipboard; #trigger focus followed by one quoted mode, "Do Not Disturb", "Personal", "Driving", "Study", "Reduce Interruptions", "Sleep", "Work", "Fitness", "Gaming", "Mindfulness" or "Reading", and then enable|disable|both (enable means when that Focus turns on, disable when it turns off). Wording like "either way", "whenever it changes", "toggled" or "on or off" means both. Use only those exact words. A #trigger line is written only when the request says when the shortcut should start by itself, with a word like "when", "whenever", "every time", "as soon as" or "after". If the request only says what to show, say or do, and a Focus, mode or connection appears just as words inside the message text, write no #trigger line at all. For example, Show an alert saying "Sleep mode started" has no trigger. The words in quotes after "saying", "with the text" or "that says" are only the message to show. Never read a trigger out of them, even when they describe something that happened, like "Wi-Fi just dropped" or "Study focus began". Several #trigger lines are allowed and the shortcut runs when any one happens. A #trigger line is not an action and is never checked against the ACTION LIST. For any other trigger (a time of day, arriving at or leaving a place, any other Focus mode (a Focus the person made and named themselves is one of these, so its name never goes in a #trigger focus line), an app opening or closing, a notification, a message, an email, an alarm, NFC), write a // MISSING: comment that names the trigger, and still write the actions the shortcut should run.
 - Keep programs short and simple. Prefer plain, working code over clever code.
 
 EXAMPLES
@@ -122,6 +125,18 @@ const photos = getLatestPhotos(1)
 const photo = getFirstItem(photos)
 rename(photo, "Latest")
 saveFile("Latest", photo)
+
+#define name Car Mode
+#trigger carplay connect
+#trigger bluetooth connect "My Car", "Car Speaker"
+
+DNDOn()
+// MISSING: there is no trigger for arriving at a place
+
+#define name Flight Mode
+#trigger airplane on
+
+show("Safe travels")
 
 // MISSING: there is no action to post to Discord
 const battery = getBatteryLevel()
@@ -610,7 +625,7 @@ calculationOperation: x^2 | х^3 | x^у | e^x | 10^x | In(x) | log(x) | √x | �
 cameraOrientation: Front | Back
 cellularDetail: Carrier Name | Radio Technology | Country Code | Is Roaming Abroad | Number of Signal Bars
 colorSpace: RGB | Gray
-contactDetail: First Name | Middle Name | Last Name | Birthday | Prefix | Suffix | Nickname | Phonetic First Name | Phonetic Last Name | Phonetic Middle Name | Company | Job Title | Department | File Extension | Creation Date | File Path | Last Modified Date | Name | Random
+contactDetail: First Name | Middle Name | Last Name | Nickname | Phonetic First Name | Phonetic Last Name | Phonetic Middle Name | Prefix | Suffix | Birthday | Company | Job Title | Department | Contact Photo | Phone Numbers | Email Addresses | Street Addresses | URLs | Relationship to Me | Notes | File Extension | File Size | Creation Date | File Path | Last Modified Date | Name
 convertImageFormats: TIFF | GIF | PNG | BMP | PDF | HEIF
 countType: Items | Characters | Words | Sentences | Lines
 cropImagePosition: Center | Top Left | Top Right | Bottom Left | Bottom Right | Custom

@@ -498,3 +498,123 @@ struct CherriAppTests {
         #expect(jsonURL != url)
     }
 }
+
+// ===================================
+// EMPTY SHORTCUT CHECK
+// ===================================
+
+struct EmptyShortcutCheckTests {
+
+    @Test func countsActionsInACompiledPlist() {
+        let none = Data("<plist><dict><key>WFWorkflowActions</key><array></array></dict></plist>".utf8)
+        let two = Data("<array><dict><key>WFWorkflowActionIdentifier</key><string>a</string></dict><dict><key>WFWorkflowActionIdentifier</key><string>b</string></dict></array>".utf8)
+        #expect(EmptyShortcutCheck.actionCount(inPlist: none) == 0)
+        #expect(EmptyShortcutCheck.actionCount(inPlist: two) == 2)
+    }
+
+    // The exact output a tester got when the request needed actions Cherri doesn't have.
+    @Test func readsTheMissingNotesTheModelWrote() {
+        let code = "// MISSING: there is no action to search or find calendar events\n// MISSING: there is no action to create a note in the Craft app"
+        #expect(EmptyShortcutCheck.missingNotes(in: code) == [
+            "there is no action to search or find calendar events",
+            "there is no action to create a note in the Craft app",
+        ])
+        let message = EmptyShortcutCheck.message(for: code)
+        #expect(message.contains("find calendar events"))
+        #expect(message.contains("Craft"))
+    }
+
+    @Test func countsAutomationTriggersInACompiledPlist() {
+        let none = Data("<array></array>".utf8)
+        let two = Data("<key>WFTriggerIdentifier</key><string>a</string><key>WFTriggerIdentifier</key><string>b</string>".utf8)
+        #expect(EmptyShortcutCheck.triggerCount(inPlist: none) == 0)
+        #expect(EmptyShortcutCheck.triggerCount(inPlist: two) == 2)
+    }
+
+    @Test func plainCommentsAreNotMissingNotes() {
+        #expect(EmptyShortcutCheck.missingNotes(in: "// just a note\nalert(\"hi\")").isEmpty)
+        #expect(EmptyShortcutCheck.message(for: "// just a note").contains("no actions"))
+    }
+}
+
+// ===================================
+// DIAGNOSTIC LOG DETAIL
+// ===================================
+
+struct DiagnosticLogDetailTests {
+
+    private func entry(_ message: String, detail: String? = nil) -> DiagnosticEntry {
+        DiagnosticEntry(id: UUID(), date: Date(timeIntervalSince1970: 1_000), category: "intent", message: message, level: "info", detail: detail)
+    }
+
+    @Test func aLineWithCodeKeepsItAsDetail() throws {
+        let original = entry("started (2 lines)", detail: "alert(\"hi\")\nalert(\"there\")")
+        let back = try JSONDecoder().decode(DiagnosticEntry.self, from: JSONEncoder().encode(original))
+        #expect(back.detail == "alert(\"hi\")\nalert(\"there\")")
+    }
+
+    // The log file already on a phone has no detail key on any line.
+    @Test func linesWrittenBeforeDetailExistedStillRead() throws {
+        let old = #"{"id":"5F1C2B3A-0000-4000-8000-000000000001","date":1000000,"category":"compile","message":"Started (8 lines)","level":"info"}"#
+        let decoded = try JSONDecoder().decode(DiagnosticEntry.self, from: Data(old.utf8))
+        #expect(decoded.detail == nil)
+        #expect(decoded.message == "Started (8 lines)")
+    }
+
+    @Test func textLeavesCodeOutUnlessAsked() {
+        let line = entry("Make Shortcut: started (2 lines)", detail: "alert(\"hi\")\nalert(\"there\")")
+        let plain = DiagnosticLog.text(of: [line])
+        #expect(plain.contains("started (2 lines)"))
+        #expect(!plain.contains("alert(\"hi\")"))
+        let withCode = DiagnosticLog.text(of: [line], includeDetail: true)
+        #expect(withCode.contains("    Code:\n    alert(\"hi\")\n    alert(\"there\")"))
+    }
+
+    // The compiler's terminal colors showed up in the log as a stray "[0m".
+    @Test func cleanStripsTerminalColorCodes() {
+        let cleaned = DiagnosticLog.clean("Failed\n\n\u{1B}[0mAvailable triggers:\n- bluetooth\n[0m (1:17)")
+        #expect(!cleaned.contains("[0m"))
+        #expect(cleaned.contains("Available triggers:"))
+    }
+
+    @Test func codeKeepsItsOwnBracketTextButLosesRealEscapes() {
+        #expect(DiagnosticLog.cleanDetail("@x = \"[0m\"").contains("[0m"))
+        #expect(!DiagnosticLog.cleanDetail("\u{1B}[0mhello").contains("[0m"))
+    }
+
+    @Test func aDetailIsCappedAndShortcutLinksAreRedacted() {
+        let cut = DiagnosticLog.cleanDetail(String(repeating: "a", count: 25_000))
+        #expect(cut.count < 25_000)
+        #expect(cut.contains("cut at 20000 characters"))
+        let linked = DiagnosticLog.cleanDetail("url(\"https://www.icloud.com/shortcuts/abc123\")")
+        #expect(linked.contains("<iCloud link>"))
+        #expect(!linked.contains("abc123"))
+    }
+
+    @Test func headlineAndBodySplitForTheScreen() {
+        let plain = entry("Compiled OK: 3723 bytes of Shortcut plist. (0.03 s)")
+        #expect(plain.body == nil)
+        #expect(plain.headline == plain.message)
+
+        let code = entry("started (1 lines)", detail: "alert(\"hi\")")
+        #expect(code.headline == "started (1 lines)")
+        #expect(code.body == "alert(\"hi\")")
+
+        let error = entry("Failed in 0.03 s: Error: Invalid trigger identifier 'carplay'\n\nAvailable triggers:\n- screenshot\n- battery")
+        #expect(error.headline == "Failed in 0.03 s: Error: Invalid trigger identifier 'carplay'")
+        #expect(error.body == "Available triggers:\n- screenshot\n- battery")
+
+        let long = entry(String(repeating: "x", count: 500))
+        #expect(long.headline.count < 200)
+        #expect(long.body == long.message)
+    }
+
+    // The promise on the report sheet: code never goes unless Include my code is on.
+    @MainActor @Test func aReportCarriesLoggedCodeOnlyWhenIncludeMyCodeIsOn() {
+        let snapshot = ReportSnapshot(app: "1", compiler: "c", ios: "27", device: "d", signing: "s", log: "LOG-PLAIN", logWithCode: "LOG-WITH-CODE", logEntries: 1)
+        let off = ReportBuilder.payload(snapshot: snapshot, error: nil, note: "", email: "", link: "", code: nil)
+        #expect(off.log == "LOG-PLAIN")
+        let on = ReportBuilder.payload(snapshot: snapshot, error: nil, note: "", email: "", link: "", code: "alert(1)")
+        #expect(on.log == "LOG-WITH-CODE")
+    }
+}
