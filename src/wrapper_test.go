@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.35 BUILD 2026-12-25 02:56
+// v0.0.36 BUILD 2026-12-25 03:19
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -1166,4 +1167,27 @@ func TestImportKeepsAskDefaultAnswer(t *testing.T) {
 		t.Fatalf("default answer was dropped:\n%s", imported)
 	}
 	mustCompile(t, imported)
+}
+
+// ===================================
+// LOOK-ALIKE ACTIONS
+// ===================================
+
+// Shortcuts can leave out a value that is still on its default. Several actions then share one identifier with nothing
+// to tell them apart, and the importer has to pick the default one, not whichever name sorts first.
+func TestImportPrefersTheDefaultAction(t *testing.T) {
+	var source = "@c = selectContact()\nconst r = round(3.4, \"Tenths\")\nconfirm(\"Hi\", \"Title\")\n" +
+		"updateContact(@c, \"First Name\", \"Sam\")\nconst m = matchText(\"a+\", \"caaat\")\nshow(\"{r} {m}\")\n"
+	var defaults = regexp.MustCompile(`<key>(WFAlertActionCancelButtonShown|WFRoundMode|Mode)</key>\s*(<true/>|<false/>|<string>[^<]*</string>)`)
+	var compiled = defaults.ReplaceAll(mustCompile(t, source), nil)
+
+	var imported, err = Decompile(compiled, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"confirm(\"Hi\"", "updateContact(@c", "round(3.4", "matchText(\"a+\""} {
+		if !strings.Contains(imported, want) {
+			t.Errorf("import is missing %q:\n%s", want, imported)
+		}
+	}
 }
