@@ -9,6 +9,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -20,6 +21,7 @@ import (
 const (
 	contentFilterKey    = "WFContentItemFilter"
 	predicateTableType  = "WFContentPredicateTableTemplate"
+	linkStateType       = "WFLinkDynamicOptionSubstitutableState"
 	sortPropertyKey     = "WFContentItemSortProperty"
 	sortOrderKey        = "WFContentItemSortOrder"
 	limitEnabledKey     = "WFContentItemLimitEnabled"
@@ -45,7 +47,12 @@ const (
 	filterTags
 	filterClock
 	filterRate
+	filterLinked
 )
+
+// filterLink builds what Shortcuts stores for something picked from the user's own, like a folder, from the name
+// written in code. An ID that is the same as the title is one code can't know, so it has to be picked in Shortcuts.
+type filterLink func(name string) (title string, id string)
 
 type filterField struct {
 	name     string // As the Shortcuts menu shows it.
@@ -70,6 +77,7 @@ type filterRow struct {
 	operator filterOperator
 	values   []actionArgument
 	unit     int
+	id       string // The ID of a linked item, when code writes it.
 }
 
 type contentFilter struct {
@@ -95,6 +103,20 @@ type contentFilterSpec struct {
 	required string
 	// defaultWhere is what Shortcuts uses, but doesn't store, when the filter was never touched.
 	defaultWhere string
+	// operators replaces the comparisons a property offers, by property.
+	operators map[string][]filterOperator
+	// links are the properties picked from the user's own, by property.
+	links map[string]filterLink
+	// intent describes the app behind the action, which Shortcuts stores on the action.
+	intent appIntent
+}
+
+func (spec *contentFilterSpec) operatorsFor(field filterField) []filterOperator {
+	if operators, found := spec.operators[field.property]; found {
+		return operators
+	}
+
+	return operatorsFor(field.kind)
 }
 
 var textFields = []string{
@@ -218,6 +240,49 @@ var contentFilterSpecs = map[string]*contentFilterSpec{
 			"Last Modified Date": clockFilterUnits,
 		},
 	},
+	"is.workflow.actions.filter.notes": {
+		find:   "findNotes",
+		filter: "filterNotes",
+		fields: append(namedFields([]string{"Name", "Body"}, filterText),
+			filterField{"Folder", "Folder", filterLinked},
+			filterField{"Tags", "Tags", filterLinked},
+			filterField{"Creation Date", "Creation Date", filterDate},
+			filterField{"Last Modified Date", "Last Modified Date", filterDate},
+		),
+		// The Notes menus are shorter than other apps': one comparison each for text, and no "on or" for dates.
+		operators: map[string][]filterOperator{
+			"Name":               containsOperators,
+			"Body":               containsOperators,
+			"Folder":             isOperators,
+			"Tags":               containsOperators,
+			"Creation Date":      noteDateOperators,
+			"Last Modified Date": noteDateOperators,
+		},
+		links:      map[string]filterLink{"Folder": noteFolder, "Tags": noteTag},
+		clockUnits: true,
+		intent: appIntent{
+			name:                    "Notes",
+			bundleIdentifier:        "com.apple.mobilenotes",
+			appIntentIdentifier:     "NoteEntity",
+			requiresAppInstallation: true,
+		},
+	},
+}
+
+// noteFolder is a folder as Shortcuts stores it. Only the default one has the same ID for everyone.
+func noteFolder(name string) (string, string) {
+	if strings.EqualFold(name, "Notes") {
+		return "Notes", "applenotes:folder/DefaultFolder-CloudKit"
+	}
+
+	return name, name
+}
+
+// noteTag builds a tag's ID, which is its name as typed, capitals included.
+func noteTag(name string) (string, string) {
+	var tag = strings.TrimPrefix(name, "#")
+
+	return "#" + tag, "applenotes:tag/" + tag
 }
 
 // negatedNames are menu entries for the opposite of a yes or no property.
@@ -248,6 +313,10 @@ var choiceOperators = textOperators[:2]
 
 var boolOperators = textOperators[:1]
 
+var isOperators = textOperators[:1]
+
+var containsOperators = textOperators[2:3]
+
 // Tags can only be checked for containing something.
 var tagOperators = textOperators[2:4]
 
@@ -266,6 +335,10 @@ var dateOperators = []filterOperator{
 
 // The Created and Modified menus have no "is in the next".
 var timestampOperators = dateOperators[:len(dateOperators)-1]
+
+var noteDateOperators = slices.DeleteFunc(slices.Clone(dateOperators), func(o filterOperator) bool {
+	return o.word == ">=" || o.word == "<="
+})
 
 // filterUnits are NSCalendarUnit values, which is what Shortcuts stores for a period.
 var filterUnits = []filterUnit{
@@ -544,7 +617,7 @@ func collectFilterRow(spec *contentFilterSpec) filterRow {
 
 	skipInlineWhitespace()
 	var word = collectFilterWord()
-	var operators = operatorsFor(row.field.kind)
+	var operators = spec.operatorsFor(row.field)
 	var operatorIdx = slices.IndexFunc(operators, func(o filterOperator) bool { return o.word == word })
 	if operatorIdx == -1 {
 		var words []string
@@ -566,6 +639,16 @@ func collectFilterRow(spec *contentFilterSpec) filterRow {
 		}
 		row.values[0].value = choices[choiceIdx]
 	}
+	if row.field.kind == filterLinked {
+		var written = row.values[0].value.(string)
+		if strings.TrimSpace(strings.TrimPrefix(written, "#")) == "" {
+			parserError(fmt.Sprintf("\"%s\" needs a name.", row.field.name))
+		}
+		if row.field.property == "Tags" && strings.ContainsAny(written, " \t") {
+			parserError(fmt.Sprintf("'%s' isn't a tag. Tags can't have spaces in them.", written))
+		}
+		row.id = collectLinkID(row)
+	}
 
 	if units := unitsFor(spec, row.field, row.operator); units != nil {
 		skipInlineWhitespace()
@@ -583,6 +666,16 @@ func collectFilterRow(spec *contentFilterSpec) filterRow {
 	}
 
 	return row
+}
+
+// collectLinkID reads the optional ID after a folder or tag name. An import writes it when the name isn't enough.
+func collectLinkID(row filterRow) string {
+	skipInlineWhitespace()
+	if char != '"' && char != '\'' {
+		return ""
+	}
+
+	return collectFilterValue(row).value.(string)
 }
 
 // collectFilterValue reads one value of a comparison and checks it suits the property.
@@ -688,6 +781,10 @@ func checkFilterValue(row filterRow, valueType tokenType, value any) {
 		if !isText || (valueType == String && strings.Contains(value.(string), "{")) {
 			parserError(fmt.Sprintf("\"%s\" needs its choice typed out in quotes.", name))
 		}
+	case filterLinked:
+		if !isText || (valueType == String && strings.Contains(value.(string), "{")) {
+			parserError(fmt.Sprintf("\"%s\" needs its name typed out in quotes. Shortcuts can't take a variable there.", name))
+		}
 	case filterDate, filterTimestamp, filterRequiredDate:
 		if valueType == Variable {
 			return
@@ -747,13 +844,67 @@ func addContentFilter(params map[string]any) {
 			delete(params, sortOrderKey)
 		}
 	}
+	if spec.intent != emptyAppIntent {
+		maps.Copy(params, appIntentDescriptor(spec.intent))
+	}
 	// Without this the number is kept but Limit stays off.
 	if _, limited := params[limitNumberKey]; limited {
 		params[limitEnabledKey] = true
 	}
 	if currentAction.filter != nil {
+		// The note goes in ahead of the action it's about, which hasn't been added yet.
+		if names := namesToPick(spec, currentAction.filter); len(names) > 0 {
+			addStdAction("comment", map[string]any{"WFCommentActionText": pickNote(names)})
+		}
 		params[contentFilterKey] = makeContentFilter(spec, currentAction.filter)
 	}
+}
+
+// namesToPick lists the folders in a filter whose ID code can't know.
+func namesToPick(spec *contentFilterSpec, filter *contentFilter) (names []string) {
+	for _, row := range filter.rows {
+		if row.field.kind != filterLinked {
+			continue
+		}
+		var title, id = spec.links[row.field.property](row.values[0].value.(string))
+		if row.id != "" {
+			id = row.id
+		}
+		if id == title && !slices.Contains(names, title) {
+			names = append(names, title)
+		}
+	}
+
+	return
+}
+
+const pickNoteStart = "Set up once: in the action below, tap "
+
+var pickNoteRegex = regexp.MustCompile(`^` + pickNoteStart + `(the|each) folder and pick ".+"\.$`)
+
+func pickNote(names []string) string {
+	var which = "the"
+	if len(names) > 1 {
+		which = "each"
+	}
+
+	return fmt.Sprintf("%s%s folder and pick \"%s\".", pickNoteStart, which, strings.Join(names, "\" and \""))
+}
+
+// isPickNote reports whether this comment is the note compiling adds again, ahead of the action it was written for.
+func isPickNote(comment string) bool {
+	if !pickNoteRegex.MatchString(comment) || actionIndex+1 >= len(shortcut.WFWorkflowActions) {
+		return false
+	}
+	var next = peekActions(1)
+	var spec, found = contentFilterSpecs[next.WFWorkflowActionIdentifier]
+	if !found || spec.links == nil {
+		return false
+	}
+	// An action that is kept raw doesn't get the note back, so its note stays.
+	var _, problem = decompContentFind(spec, &next)
+
+	return problem == ""
 }
 
 func makeContentFilter(spec *contentFilterSpec, filter *contentFilter) map[string]any {
@@ -821,6 +972,16 @@ func makeFilterValues(spec *contentFilterSpec, row filterRow) map[string]any {
 			}
 		case filterBool:
 			values["Bool"] = arg.value
+		case filterLinked:
+			var title, id = spec.links[row.field.property](arg.value.(string))
+			if row.id != "" {
+				id = row.id
+			}
+			var label = map[string]any{"key": title}
+			values["Enumeration"] = map[string]any{
+				"Value":               map[string]any{"title": label, "subtitle": label, "identifier": id},
+				"WFSerializationType": linkStateType,
+			}
 		case filterChoice:
 			var choice = arg.value.(string)
 			if lower := strings.ToLower(choice); slices.Contains(spec.choiceDefaults[row.field.property], lower) {
@@ -860,6 +1021,9 @@ func filterTextValue(arg actionArgument) any {
 func decompContentFind(spec *contentFilterSpec, action *ShortcutAction) (code string, problem string) {
 	var params = action.WFWorkflowActionParameters
 	var known = []string{UUID, "CustomOutputName", contentInputKey, contentFilterKey, sortPropertyKey, sortOrderKey, limitEnabledKey, limitNumberKey}
+	if spec.intent != emptyAppIntent {
+		known = append(known, appIntentDescriptorKey)
+	}
 	for key := range params {
 		if !slices.Contains(known, key) {
 			return "", "it has a setting called " + key
@@ -1040,7 +1204,7 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 	}
 
 	var code, isNumber = wholeNumber(template["Operator"])
-	var operators = operatorsFor(field.kind)
+	var operators = spec.operatorsFor(field)
 	var operatorIdx = slices.IndexFunc(operators, func(o filterOperator) bool { return o.code == code })
 	if !isNumber || operatorIdx == -1 {
 		return "", "it uses an unknown comparison on " + field.name
@@ -1082,6 +1246,18 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 		return fmt.Sprintf("%s %s", comparison, strconv.FormatFloat(rate, 'f', -1, 64)), ""
 	}
 
+	if field.kind == filterLinked {
+		var stored, found = values["Enumeration"]
+		if !found {
+			return "", "no value is filled in for " + field.name
+		}
+		var written, ok = decompLink(spec.links[property], stored)
+		if !ok {
+			return "", unreadable
+		}
+		return comparison + " " + written, ""
+	}
+
 	var keys []string
 	switch field.kind {
 	case filterDate, filterTimestamp, filterRequiredDate, filterClock:
@@ -1114,6 +1290,36 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 	}
 
 	return comparison, ""
+}
+
+// decompLink writes a picked folder or tag by name, followed by its ID when the name doesn't lead to it.
+func decompLink(link filterLink, stored any) (written string, ok bool) {
+	var state, isMap = stored.(map[string]any)
+	if !isMap || state["WFSerializationType"] != linkStateType {
+		return "", false
+	}
+	var value, _ = state["Value"].(map[string]any)
+	var title, _ = value["title"].(map[string]any)
+	var name, _ = title["key"].(string)
+	var id, _ = value["identifier"].(string)
+	if name == "" || id == "" {
+		return "", false
+	}
+	written = quoteTyped(name)
+	if _, derived := link(name); derived != id {
+		written += " " + quoteTyped(id)
+	}
+
+	return written, true
+}
+
+// quoteTyped writes typed text as a string. Braces would be read back as a variable, so that text is written raw.
+func quoteTyped(text string) string {
+	if strings.ContainsAny(text, "{}") {
+		return fmt.Sprintf("'%s'", strings.ReplaceAll(text, "'", `\'`))
+	}
+
+	return decompValue(text)
 }
 
 func decompFilterValue(kind filterKind, stored any) (written string, ok bool) {
@@ -1150,11 +1356,7 @@ func decompFilterValue(kind filterKind, stored any) (written string, ok bool) {
 		return reference, bareReferenceRegex.MatchString(reference)
 	default:
 		if text, isText := stored.(string); isText {
-			// Braces in typed text would be read back as a variable, so that text is written raw.
-			if strings.ContainsAny(text, "{}") {
-				return fmt.Sprintf("'%s'", strings.ReplaceAll(text, "'", `\'`)), true
-			}
-			return decompValue(text), true
+			return quoteTyped(text), true
 		}
 		written = decompValue(stored)
 		var quoted = len(written) > 1 && strings.HasPrefix(written, `"`) && strings.HasSuffix(written, `"`)

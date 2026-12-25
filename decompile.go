@@ -530,6 +530,9 @@ func makeConstantLiteral(action *ShortcutAction) {
 func decompComment(action *ShortcutAction) {
 	// A Comment action left empty has no text key at all, so a missing key must read as empty text, not panic.
 	commentText, _ := action.WFWorkflowActionParameters["WFCommentActionText"].(string)
+	if isPickNote(commentText) {
+		return
+	}
 	if args.Using("comments") {
 		// A '//' comment is code-only and never reaches the compiled Shortcut, so the comment action has to be written as
 		// comment() to survive a round trip. Quotes need escaping inside a raw string, and line breaks are kept as they are.

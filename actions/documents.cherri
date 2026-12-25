@@ -117,6 +117,36 @@ action 'format.filesize' fileSize(text file: 'WFFileSize', fileSizeFormat format
     "WFFileSizeIncludeUnits": false
 }
 
+enum noteSortBy {
+    'Name',
+    'Folder',
+    'Creation Date',
+    'Last Modified Date',
+    'Random',
+}
+
+enum noteSortOrder {
+    'Ascending',
+    'Descending',
+    'Latest First',
+    'Oldest First',
+}
+
+// [Doc]: [Notes] Find Notes: Search your notes, narrowed down with a 'where' filter.
+action 'filter.notes' findNotes(
+    noteSortBy ?sortBy: 'WFContentItemSortProperty',
+    noteSortOrder ?sortOrder: 'WFContentItemSortOrder',
+    number ?limit: 'WFContentItemLimitNumber'
+)
+
+// [Doc]: [Notes] Filter Notes: Narrow down a list of notes with a 'where' filter.
+action 'filter.notes' filterNotes(
+    variable notes: 'WFContentItemInputParameter',
+    noteSortBy ?sortBy: 'WFContentItemSortProperty',
+    noteSortOrder ?sortOrder: 'WFContentItemSortOrder',
+    number ?limit: 'WFContentItemLimitNumber'
+)
+
 // [Doc]: [Notes] Open Note: Open note in the Notes app.
 action 'shownote' openNote(variable note: 'WFInput')
 
