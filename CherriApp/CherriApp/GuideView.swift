@@ -1,7 +1,7 @@
 // ===================================
 // In-App Guide
-// v0.0.19 BUILD 2026-12-21 21:02
-// Basic documentation sheet: getting started, Cherri syntax basics, the Actions picker, Compile vs Export, automations, troubleshooting, and credits. Content lives in the guideSections array so it can be edited without touching layout code.
+// v0.0.20 BUILD 2026-12-25 17:49
+// Basic documentation sheet: getting started, Cherri syntax basics, the Actions picker, Compile vs Export, Find actions, automations, troubleshooting, and credits. The AI slideshow opens from the top. Content lives in the guideSections array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -15,6 +15,7 @@ enum GuideBlock {
     case text(String)   // Supports **bold** and `code` markdown.
     case code(String)   // Monospaced, selectable.
     case tip(String)    // Highlighted note.
+    case aiSetup        // Opens the AI slideshow. Only for Documentation pages: in a list, a link takes over its whole row.
 }
 
 struct GuideSection: Identifiable {
@@ -45,12 +46,14 @@ let guideSections: [GuideSection] = [
         .code("@name = \"Stefan\"\nalert(\"Hello {@name}\")"),
         .text("**Math** works on variables with `+=`, `-=`, `*=` and `/=`."),
         .code("@count = 0\n@count += 1"),
-        .text("**Conditions** use `if` and `else`. Put a variable on the left side of the comparison."),
-        .code("if @count > 2 {\n    show(\"Big\")\n} else {\n    show(\"Small\")\n}"),
+        .text("**Lists** are declared once, then grow with `+=`."),
+        .code("@names: array\n@names += \"Ana\"\n@names += [\"Ben\", \"Cleo\"]"),
+        .text("**Conditions** use `if`, `else if` and `else`. Put a variable on the left side of the comparison."),
+        .code("if @count > 2 {\n    show(\"Big\")\n} else if @count == 2 {\n    show(\"Two\")\n} else {\n    show(\"Small\")\n}"),
         .text("**Repeating** runs a block several times, or once per item in a list."),
         .code("repeat i for 3 {\n    @count += 1\n}\n\n@items = [\"a\", \"b\", \"c\"]\nfor item in @items {\n    show(\"{item}\")\n}"),
         .text("**Constants** keep an action's result so you can use it later. They make smaller shortcuts than variables."),
-        .code("const total = add(2, 3)\nshow(\"{total}\")"),
+        .code("const level = getBatteryLevel()\nshow(\"{level}%\")"),
         .text("**Functions** let you reuse code."),
         .code("function add(number a, number b): number {\n    const s = @a + @b\n    output(\"{s}\")\n}"),
         .tip("The full language reference is linked at the bottom of this guide."),
@@ -58,7 +61,9 @@ let guideSections: [GuideSection] = [
     GuideSection(id: "picker", title: "Using the Actions picker", symbol: "list.bullet.rectangle", blocks: [
         .text("Tap **Actions** to search or browse. Choose an action to open its form. Fill in what you need and leave the rest empty, because optional parameters can be skipped."),
         .text("**Swipe left** on an action and tap **Quick Add** to skip the form and drop the action into your code right away."),
-        .text("**Swipe right** on an action to star it as a favorite. Favorites sit at the top of the list, and **Edit Favorites** lets you put them in your own order."),
+        .text("**Swipe right** on an action to star it as a favorite. The **Favorites** card at the top opens them, and **Edit Favorites** lets you put them in your own order."),
+        .text("**Automations**, also at the top, has every trigger that can start a shortcut by itself. Find actions open a filter form. Both have their own section in this guide."),
+        .text("**Choosing an app** searches Apple's apps and the App Store by name. The app can't see what's on your phone, and an app you don't have shows up blank in Shortcuts."),
         .text("The **i** button explains what each parameter accepts. Tapping an allowed value in the help inserts it at your cursor."),
         .text("The variable menu in a form lists the variables in your code, newest first, plus Cherri's built-ins, so you can drop one in without typing it."),
         .tip("Actions are inserted where your cursor is. Tap in the editor first to choose the spot."),
@@ -85,16 +90,25 @@ let guideSections: [GuideSection] = [
         .text("**glyph** is the icon shown on the shortcut. `apple` and `hammer` are two examples."),
         .tip("All three lines are optional. Use only the ones you want."),
     ]),
+    GuideSection(id: "find", title: "Finding things", symbol: "magnifyingglass", blocks: [
+        .text("**Find actions** search your own contacts, calendar events, reminders, photos, notes, mail and messages. Tap **Actions**, pick one, and add your filters, a sort order and a limit. The app writes the code."),
+        .code("const due = findReminders(\"Due Date\", \"Oldest First\", 5) where \"Is Completed\" == false && \"Due Date\" inTheNext 3 days\nshow(\"{due}\")"),
+        .text("Join filters with `&&` when all of them must match, or `||` when any may. One line can't mix the two."),
+        .text("**Already have a list?** Each one has a partner that narrows it down, like `filterReminders`. Files only have that kind, so get a folder's contents first."),
+        .code("const folder = selectFolder()\nconst files = getFolderContents(folder)\nconst big = filterFiles(files) where \"File Size\" > 50 MB\nshow(\"{big}\")"),
+        .text("**The words of a message.** A message by itself speaks as the sender's name. Add `['body']` to get what it says."),
+        .code("const newest = findMessages(\"Date\", \"Latest First\", 1)\nspeak(\"{newest['body']}\")"),
+        .tip("Type the names of calendars, lists, albums and groups the way they show in their app. Note tags have to match exactly, capital letters included. A notes folder other than Notes has to be picked once in Shortcuts."),
+    ]),
     GuideSection(id: "automations", title: "Automations", symbol: "bolt.circle", blocks: [
-        .text("An **automation** starts a shortcut by itself, like when your phone connects to CarPlay. In Cherri, write one with a `#trigger` line near the top, above your actions."),
-        .code("#trigger bluetooth disconnect \"JBL Vibe Beam 2\"\n#trigger carplay connect\n#trigger lowPower on\n#trigger airplane both\n#trigger focus \"Driving\" enable\n\nalert(\"Hello\")"),
-        .text("You can add as many triggers as you like. The shortcut runs when **any** of them happens."),
-        .text("**Triggers Cherri can write:** `bluetooth`, `carplay`, `charging`, `wifi`, `battery`, `screenshot`, `lowPower`, `airplane` and `focus`. `stageManager` and `display` exist too, but only on a Mac."),
-        .text("**Bluetooth** can name devices in quotes, separated by commas. Leave them off to choose in Shortcuts."),
-        .text("**Focus** takes one mode in quotes, then `enable` (when it turns on), `disable` (when it turns off) or `both`. The modes are \"Do Not Disturb\", \"Personal\", \"Driving\", \"Study\", \"Reduce Interruptions\", \"Sleep\", \"Work\", \"Fitness\", \"Gaming\", \"Mindfulness\" and \"Reading\". The mode also has to be set up in Settings on your phone."),
-        .text("**Values.** `bluetooth`, `carplay`, `charging` and `display` take `connect`, `disconnect` or `both`. `lowPower`, `airplane` and `stageManager` take `on`, `off` or `both`. `wifi` takes `joined`, `disconnected` or `both`. `screenshot` takes `photos`, `files` or `clipboard`, and `battery` takes a percentage."),
-        .tip("Shortcuts adds every imported automation **switched off**, and no code can change that. Open the shortcut and turn each trigger on. The **Automation** and **Confirm Before Run** switches, and places for Arrive and Leave, are kept on your device, so Cherri can't set them."),
-        .text("Other triggers, like Time of Day, Arrive, Leave, App and Focus modes you made yourself, aren't supported yet. When you import a shortcut that has one, it appears as a `//` comment so you can see it was there."),
+        .text("An **automation** starts a shortcut by itself, like when your phone connects to CarPlay. Tap **Actions**, then **Automations**, and pick a trigger. The app writes a `#trigger` line at the top of your code. You can also type one."),
+        .code("#trigger time 7:30 AM every week on mon, wed, fri\n#trigger battery 20 fallsBelow\n#trigger message contains \"running late\"\n#trigger focus \"Driving\" enable\n\nalert(\"Hello\")"),
+        .text("You can add as many triggers as you like. The shortcut runs when **any** of them happens. It needs at least one action under them."),
+        .text("**What can start a shortcut:** a time, sunrise or sunset, an alarm, your Sleep schedule, arriving or leaving, an email, a message, Airplane Mode, Wi-Fi, Bluetooth, an NFC tag, CarPlay, a keyboard, an app, a tap to pay, a screenshot, a notification, the battery level, a charger, Low Power Mode, a sound, and a Focus."),
+        .text("**What you pick in Shortcuts.** Some things only exist on your phone, so code can't set them: the place for Arrive and Leave, one specific alarm, the NFC tag, a Wallet card, one mail account, and sounds you recorded. Open the shortcut after you add it and choose them there."),
+        .text("**Set these up first.** A Focus has to exist in Settings, under Focus. Sounds need Sound Recognition, in Settings, under Accessibility, then Sound & Name Recognition."),
+        .tip("Shortcuts adds every automation **switched off**, and no code can change that. Open the shortcut and turn each trigger on. Its Notify and Confirm Before Run switches are set there too."),
+        .text("A Focus you made yourself can't be written in code yet. Export first, then add that trigger in Shortcuts. If you import a shortcut that has one, it shows as a `//` comment."),
     ]),
     GuideSection(id: "trouble", title: "Troubleshooting", symbol: "wrench.and.screwdriver", blocks: [
         .text("**Export spins forever after choosing Save to Files.** Force-quit Cherri Shortcuts and reopen it, then pick the **Shortcuts** icon instead."),
@@ -105,8 +119,9 @@ let guideSections: [GuideSection] = [
         .text("**Import says some actions aren't supported yet.** The shortcut still imports. The actions Cherri Shortcuts doesn't know are kept in your code as `rawAction` lines. They may lose their settings or not work once compiled. Tap **Tell Support** to report them."),
         .text("**Export fails or can't reach the signing server.** Export needs the signing server to be online. If Signing is set to My Mac, check that Cherri Helper is running on your Mac, that both devices are on the same Wi-Fi, and that the Mac is signed in to iCloud. Compile always works, so you can still check your code."),
         .text("**My automation never runs.** Shortcuts adds imported automations switched off. Open the shortcut and turn each trigger on. Triggers that need a choice you haven't made yet, like a place, a time or an NFC tag, stay greyed out until you make it."),
+        .text("**The AI's shortcut is wrong or won't build.** Run it again, or word the request differently. Results vary by model, so try a stronger one if you can."),
         .text("**Export says nothing was built.** The code has no actions, or the AI wrote `MISSING` notes because Cherri can't do part of the request yet. The message lists what is missing."),
-        .text("**Error messages are long.** The red line under the editor is the important one. Tap **Show details** for the rest, or **Copy full message** to send it to me."),
+        .text("**Error messages are long.** The red line under the editor is the important one. Tap **Show details** for the rest, or **Report this error** to send it to me."),
     ]),
     GuideSection(id: "about", title: "About", symbol: "info.circle", blocks: [
         .text("Cherri Shortcuts is made by Stefan Hottel (@dastefster) 🍒🔨"),
@@ -126,6 +141,16 @@ struct GuideView: View {
     var body: some View {
         Group {
             List {
+                Section {
+                    NavigationLink {
+                        AISetupView()
+                    } label: {
+                        Label("Build shortcuts with AI", systemImage: "sparkles")
+                            .font(.headline)
+                            .padding(.vertical, 4)
+                    }
+                }
+
                 ForEach(guideSections) { section in
                     sectionRow(section)
                 }
@@ -205,6 +230,16 @@ struct GuideBlockView: View {
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        case .aiSetup:
+            NavigationLink {
+                AISetupView()
+            } label: {
+                Label("Watch how to set it up", systemImage: "play.circle.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
         case .tip(let string):
             Label(string, systemImage: "lightbulb")
                 .font(.footnote)

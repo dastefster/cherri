@@ -1,6 +1,6 @@
 // ===================================
 // What's New Screen
-// v0.0.4 BUILD 2026-12-25 00:50
+// v0.0.7 BUILD 2026-12-25 18:08
 // The release notes screen: the app icon on top, then one section per version, newest first, each line a colored icon tile with a title and a short description (the same tiles as Settings, just bigger), and a small thank-you line at the very end. Pushed from Settings, About, and also shown once as a sheet with a Continue button after an update (see WhatsNewReleases for the data and the rule).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -13,6 +13,7 @@ import SwiftUI
 
 struct WhatsNewView: View {
     let releases: [WhatsNewRelease]
+    var showsAISetupLink = true
 
     var body: some View {
         ScrollView {
@@ -46,7 +47,7 @@ struct WhatsNewView: View {
     // ===================================
 
     private var header: some View {
-        Image("AppLogo")
+        Image("AboutIcon")
             .resizable()
             .scaledToFit()
             .frame(width: 88, height: 88)
@@ -90,6 +91,12 @@ struct WhatsNewView: View {
                     .font(.subheadline)
                     .foregroundStyle(Color.helperText)
                     .fixedSize(horizontal: false, vertical: true)
+                if item.opensAISetup && showsAISetupLink {
+                    NavigationLink("See how to set it up") { AISetupView() }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color("CherriPurpleText"))
+                        .padding(.top, 4)
+                }
             }
 
             Spacer(minLength: 0)
@@ -107,9 +114,12 @@ struct WhatsNewSheet: View {
     let releases: [WhatsNewRelease]
     let onContinue: () -> Void
 
+    @AppStorage(AISetupIntro.seenKey) private var hasSeenAISetup = false
+
     var body: some View {
         NavigationStack {
-            WhatsNewView(releases: releases)
+            // Without the link when the slideshow is what comes next anyway.
+            WhatsNewView(releases: releases, showsAISetupLink: !AISetupIntro.isDue(seen: hasSeenAISetup))
                 .safeAreaInset(edge: .bottom) {
                     Button(action: onContinue) {
                         Text("Continue")

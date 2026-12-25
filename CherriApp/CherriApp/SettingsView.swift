@@ -1,6 +1,6 @@
 // ===================================
 // Settings
-// v0.0.31 BUILD 2026-12-19 08:55
+// v0.0.32 BUILD 2026-12-25 17:58
 // Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Report an Issue, Contact, Diagnostic Log), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -91,6 +91,8 @@ struct SettingsView: View {
     @State private var showingReport = false
     // Debug only in practice: Reset What's New opens the sheet from here, because a sheet presented from the main screen would sit behind Settings.
     @State private var previewingWhatsNew = false
+    @AppStorage(AISetupIntro.seenKey) private var hasSeenAISetup = false
+    @State private var previewingAISetup = false
     #if DEBUG
     @State private var spikeCopiedCount: Int?
     #endif
@@ -249,12 +251,16 @@ struct SettingsView: View {
 
             #if DEBUG
             Section("Developer") {
-                Button(role: .destructive, action: { hasSeenWelcome = false }) {
+                Button(role: .destructive, action: {
+                    hasSeenAISetup = false
+                    hasSeenWelcome = false
+                }) {
                     SettingsLabel(title: "Reset First Run", symbol: "wrench.and.screwdriver.fill", color: .gray)
                 }
-                // Forgets which version's notes were shown and opens the sheet right away, the way it opens after an update.
+                // Forgets which version's notes were shown and opens the sheet right away, the way it opens after an update, with the AI setup after it.
                 Button(role: .destructive, action: {
                     lastSeenWhatsNew = ""
+                    hasSeenAISetup = false
                     previewingWhatsNew = true
                 }) {
                     SettingsLabel(title: "Reset What's New", symbol: "sparkles", color: .gray)
@@ -276,8 +282,13 @@ struct SettingsView: View {
         .sheet(isPresented: $showingReport) {
             ReportSheet(context: ReportContext())
         }
-        .sheet(isPresented: $previewingWhatsNew) {
+        .sheet(isPresented: $previewingWhatsNew, onDismiss: {
+            previewingAISetup = AISetupIntro.isDue(seen: hasSeenAISetup)
+        }) {
             WhatsNewSheet(releases: WhatsNew.unseen(since: "")) { previewingWhatsNew = false }
+        }
+        .sheet(isPresented: $previewingAISetup, onDismiss: { hasSeenAISetup = true }) {
+            AISetupSheet { previewingAISetup = false }
         }
         // Closing it counts as seen, exactly like the real thing, so the next launch stays quiet.
         .onChange(of: previewingWhatsNew) { _, showing in

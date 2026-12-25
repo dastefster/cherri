@@ -1,6 +1,6 @@
 // ===================================
 // Welcome Screen
-// v0.0.6 BUILD 2026-11-17 11:45
+// v0.0.7 BUILD 2026-12-25 18:08
 // Shown on first launch (and from the ? button): what Cherri Shortcuts is, the Write, Compile, Export and Import flow, and the privacy facts people should know before exporting or importing.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -46,7 +46,7 @@ struct WelcomeView: View {
 
     private var header: some View {
         VStack(spacing: 10) {
-            Image("AppLogo")
+            Image("AboutIcon")
                 .resizable()
                 .scaledToFit()
                 .frame(width: 132, height: 132)

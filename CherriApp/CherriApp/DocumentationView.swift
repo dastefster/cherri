@@ -1,7 +1,7 @@
 // ===================================
 // Documentation
-// v0.0.19 BUILD 2026-12-18 23:10
-// In-app reference for everything Cherri Shortcuts does: the editor, the Actions picker, Compile, Export, third-party app actions, the app's own Shortcuts actions and the Shortcut Log, Settings, and what stays on your device. Content lives in the docTopics array so it can be edited without touching layout code.
+// v0.0.20 BUILD 2026-12-25 17:49
+// In-app reference for everything Cherri Shortcuts does: the editor, the Actions picker, Compile, Export, building with AI, automations, Find actions, third-party app actions, the app's own Shortcuts actions and the Shortcut Log, Settings, and what stays on your device. Content lives in the docTopics array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -30,7 +30,9 @@ let docTopics: [GuideSection] = [
         .text("**Your code** at the bottom of the form is a live preview of what will be inserted. Leave an optional field empty and it's skipped for you. If a required field is empty, a placeholder is inserted that you can edit afterwards."),
         .text("Tap **Insert** to add it at your cursor. Actions with no parameters are inserted as soon as you tap them."),
         .text("**Quick Add:** swipe left on an action and tap **Quick Add** to drop in starter code without opening the form."),
-        .text("**Favorites:** swipe right on an action and tap **Favorite**, or press and hold it, to star it. Favorites get their own section at the top of the list. Tap **Edit Favorites** to drag them into your own order or remove one."),
+        .text("**Favorites:** swipe right on an action and tap **Favorite**, or press and hold it, to star it. The **Favorites** card at the top opens them. Tap **Edit Favorites** to drag them into your own order or remove one."),
+        .text("**Automations**, at the top of the list, has every trigger that can start a shortcut by itself. **Find actions** open a form for their filters. Both have their own page here."),
+        .text("**Choosing an app.** Actions and triggers that need an app let you search Apple's apps and the App Store by name. The app can't see which ones you have. One that isn't installed shows up blank in Shortcuts and won't work."),
         .text("**The i button** opens the action's help: its signature, what it does, any iOS or app requirements, and every parameter with its type and default. Tap an allowed value to insert it at your cursor."),
         .text("**Show cancel button:** the Alert action has a switch that adds a Cancel button. It's written as `confirm` in your code instead of `alert`."),
     ]),
@@ -77,11 +79,46 @@ let docTopics: [GuideSection] = [
         .text("Some actions ask you to choose something when the shortcut runs, like a script, folder, space or list. That's normal: those choices are specific to your device."),
         .text("Newer actions can need a newer version of iOS. If Shortcuts shows an Unknown Action with an Update Shortcuts button, your iOS is older than the action requires. The action's help screen lists any requirement."),
     ]),
+    GuideSection(id: "ai", title: "Build with AI", symbol: "sparkles", blocks: [
+        .text("Say what you want in plain words, and an AI writes the Cherri code for a shortcut that does it. You set this up once, as a shortcut of your own with five actions."),
+        .aiSetup,
+        .text("**1. Ask for Input.** This is where you'll type or say your request. Give it a question, like *What should I build?*"),
+        .text("**2. Get Cherri AI Prompt.** Put **Provided Input** in Request. The action hands back your request together with everything the AI needs to know about Cherri."),
+        .text("**3. Your AI action.** Put **Get Cherri AI Prompt** in as the whole prompt, with nothing before or after it. The slideshow uses Apple's **Use Model** with **Cloud Pro**. Any action that takes text and gives back text can go here, like **Ask Claude**."),
+        .text("**4. Make Shortcut from Cherri Code.** Put the AI's answer in Code. With Use Model it's called **Response**. The action compiles the code, signs it and gives you a shortcut file."),
+        .text("**5. Open File.** Tap **Default App** and pick **Shortcuts**. Run it, and Shortcuts opens with your new shortcut, ready to add."),
+        .text("**Which model?** Results vary by model, and stronger ones write better code. Cloud Pro needs iCloud+ with 200 GB or more, and Apple doesn't offer it in every country. Cloud and ChatGPT work too. All of them have usage limits. On-Device can't be used, because the prompt is too long for it."),
+        .text("**Ask for one thing at a time.** Name the apps, people, lists and times you mean. Say when it should start by itself, like \"every weekday at 7\", and you get an automation."),
+        .text("**What's left for you.** Some things only you can pick, like a place, one specific alarm or an NFC tag. Open the new shortcut and look for empty fields. Automations always arrive switched off, so turn each trigger on there."),
+        .text("**Notes from the AI.** If it had to leave a step out, or left something for you to pick, the new shortcut starts with a **Comment** that says what. It does nothing when the shortcut runs, so delete it whenever you like."),
+        .text("**Cherri couldn't compile this code** means the AI made a mistake. Run it again. To see and fix what it wrote, send its answer to **Edit in Cherri** instead."),
+        .text("**Cherri didn't build a shortcut** means the request needs something Cherri can't write yet. The message says what is missing."),
+        .tip("Read a shortcut before you run it, especially one that sends or deletes something. An AI can get it wrong."),
+    ]),
+    GuideSection(id: "automations", title: "Automations", symbol: "bolt.badge.clock", blocks: [
+        .text("An automation starts a shortcut by itself. Tap **Actions**, then **Automations**, to see every trigger under the same headings Shortcuts uses. Pick one, choose its options, and the app adds a `#trigger` line to the top of your code."),
+        .code("#trigger wifi joined \"Studio\"\n#trigger arrive 17:00 to 23:00\n#trigger notification \"messages\" title \"Mom\"\n\nvibrate()"),
+        .text("**Several triggers** are fine. The shortcut runs when any one happens. At least one action has to follow, because Shortcuts can't run a trigger by itself."),
+        .text("**Daily Routine:** Time of Day, Alarm, Sleep. **Location:** Arrive, Leave. **Communication:** Email, Message. **Connectivity:** Airplane Mode, Wi-Fi, Bluetooth, NFC, CarPlay, Keyboard. **Apps:** App, Wallet, Screenshot, Notification. **Power:** Battery Level, Charger, Low Power Mode. **Environment:** Sound Recognition. **Focus:** every built-in mode."),
+        .text("**Picked in Shortcuts:** the place for Arrive and Leave, one specific alarm, the NFC tag, a Wallet card, one mail account, and sounds you recorded. The trigger's form tells you when that's the case. A Focus you made yourself has to be added in Shortcuts."),
+        .text("**Names** of Wi-Fi networks and Bluetooth devices have to be typed exactly as Settings shows them. The app can't see them."),
+        .tip("Shortcuts adds every automation switched off. Open the shortcut and turn on each trigger. Its Notify and Confirm Before Run switches are set there too."),
+    ]),
+    GuideSection(id: "find", title: "Find actions", symbol: "magnifyingglass", blocks: [
+        .text("Find actions search what's on your phone: **Contacts**, **Calendar Events**, **Reminders**, **Photos**, **Notes**, **Mail** and **Messages**. **Filter Files** does the same for files you already have. Tap one in the Actions picker to build it in a form."),
+        .text("**Filters.** Add as many as you need, and choose whether all of them or any of them must match. In code they follow `where`, joined with `&&` or `||`."),
+        .code("const events = findCalendarEvents(\"Start Date\", \"Oldest First\") where \"Start Date\" isToday && \"Is All Day\" == false\nfor event in events {\n    const title = getEventDetail(@event, \"Title\")\n    speak(\"{title}\")\n}"),
+        .text("**Comparisons** depend on the field. Text has `contains`, `beginsWith` and `endsWith`. Dates have `isToday`, `inTheLast 3 days` and `inTheNext 2 weeks`. Sizes and durations take a unit, like `> 50 MB` or `>= 2 minutes`."),
+        .text("**Sort and limit** are optional. Without a limit you get everything that matches. A limit of 1 gives you the item itself, so you don't need a loop."),
+        .text("**Search in.** To narrow down a list you already have, choose its variable in the form. The code then uses the matching filter action, like `filterReminders`."),
+        .text("**Calendar events** always need a Start Date filter, because that's how Shortcuts searches them."),
+        .tip("Type the names of calendars, reminder lists, albums and contact groups the way they show in their app. Note tags have to match exactly, capital letters included. In Notes, any folder other than Notes has to be picked once in Shortcuts."),
+    ]),
     GuideSection(id: "actions", title: "Shortcut actions", symbol: "bolt", blocks: [
-        .text("Cherri Shortcuts adds six actions of its own to the Shortcuts app. Search for **Cherri Shortcuts** when you add an action, or for the action's name. In your Cherri code they're in the Actions picker, under **Third-Party Apps**, then **Cherri Shortcuts**."),
-        .text("**Log Step** adds a line to the Shortcut Log without opening the app, so you can see how far a shortcut got. Tap **+** to add messages. Each one takes typed text or a variable from an earlier action, so you can log the output of any step. Tap the arrow at the end of the action to show **Level**: **Info** (the default), **Success**, **Warning** or **Error**. The level sets the icon and color of the line in the log. **Title** adds a heading above the message on the card, and you can search for it. **Include Device Details** adds your iOS version, device, app version, network, battery, Low Power Mode and thermal state to the line, shown in a **Device Details** section on its card. It's off by default, which is also what shortcuts made before it existed use."),
+        .text("Cherri Shortcuts adds seven actions of its own to the Shortcuts app. Search for **Cherri Shortcuts** when you add an action, or for the action's name. In your Cherri code they're in the Actions picker, under **Third-Party Apps**, then **Cherri Shortcuts**."),
+        .text("**Log Step** adds a line to the Shortcut Log without opening the app, so you can see how far a shortcut got. Tap **+** to add messages. Each one takes typed text or a variable from an earlier action, so you can log the output of any step. Tap the arrow at the end of the action to show **Level**: **Info** (the default), **Success**, **Warning** or **Error**. The level sets the icon and color of the line in the log. **Title** adds a heading above the message on the card, and you can search for it. **Include Device Details** adds your iOS version, device, app version, network, battery, Low Power Mode and thermal state to the line, shown in a **Device Details** section on its card. It's off by default, which is also what shortcuts made before it existed use. **Attachments** keeps images or files with the line, up to 25 MB each."),
         .code("log(\"Backup started\")\nlog(\"Photos copied\", \"success\")\nlog(\"Low on space\", \"warning\")\nlog(\"Upload failed\", \"error\")\nlog(\"Sync crashed\", \"error\", \"Sync\", true)"),
-        .text("**Log If** logs only when a condition is met, like an If action for the Shortcut Log. Pick an **Input** and a **Condition**: **is**, **is not**, **contains**, **does not contain**, **begins with**, **ends with**, **has any value** or **does not have any value**. Add a **Value** to compare it with, except for the two \"any value\" conditions, which don't need one. Then add the messages to log when it matches and, if you like, different messages to log when it doesn't. A side with no messages logs nothing, so you can log only when something is true. Capital letters count by default. Turn **Case Sensitive** off to ignore them. Tap the arrow at the end of the action to show a **Level** and a **Title** for each side, and **Include Device Details**."),
+        .text("**Log If** logs only when a condition is met, like an If action for the Shortcut Log. Pick an **Input** and a **Condition**: **is**, **is not**, **contains**, **does not contain**, **begins with**, **ends with**, **has any value** or **does not have any value**. Add a **Value** to compare it with, except for the two \"any value\" conditions, which don't need one. Then add the messages to log when it matches and, if you like, different messages to log when it doesn't. A side with no messages logs nothing, so you can log only when something is true. Capital letters count by default. Turn **Case Sensitive** off to ignore them. Tap the arrow at the end of the action to show a **Level** and a **Title** for each side, **Attachments** and **Include Device Details**."),
         .code("const status = \"Upload failed\"\nlogIf(status, \"beginsWith\", \"Upload\", \"Upload problem\", \"All fine\", \"error\", \"info\")\nlogIf(status, \"hasAnyValue\", \"\", \"Got a status\", \"Nothing came back\", \"success\", \"warning\")"),
         .tip("In Cherri code, the arguments go in order: input, condition, value, the messages for when it matches, then the messages for when it doesn't, and the rest after that. For the two \"any value\" conditions, leave the value as empty quotes."),
         .text("**Get Cherri Code** takes a shortcut and gives you its Cherri code as text. Use it with **Get My Shortcuts** and **Choose from List** to pick any shortcut in your library, then show, copy or save its code."),
@@ -90,9 +127,7 @@ let docTopics: [GuideSection] = [
         .code("const shortcuts = getShortcuts()\nconst picked = chooseFromList(shortcuts, \"Pick a shortcut\")\neditShortcutInCherri(picked)"),
         .text("If the action's shortcut slot is empty when you add it, tap the slot and choose the output of **Choose from List**."),
         .tip("Always put Choose from List between Get My Shortcuts and this action. Get My Shortcuts on its own hands over just one shortcut, and it isn't necessarily the one that's running."),
-        .text("**Get Cherri AI Prompt** equips an AI model with the context it needs to write Cherri code. Give it a plain-language request and it returns the full prompt to hand to an AI action. **Make Shortcut from Cherri Code** compiles Cherri code and signs it, then gives you back a shortcut file ready to run, without opening the app."),
-        .text("Together they build a shortcut from a sentence. Use **Ask for Input**, then **Get Cherri AI Prompt**, then an AI action, then **Make Shortcut from Cherri Code**, then **Open** with the app set to **Shortcuts**."),
-        .tip("The AI action has to run inside Shortcuts. **Use Model** with Cloud, Cloud Pro or ChatGPT works, and so does **Ask Claude**. The On-Device option can't take the prompt, because the prompt is too big for it. Your request and the prompt go to whichever AI you pick, under that service's own privacy rules."),
+        .text("**Get Cherri AI Prompt** and **Make Shortcut from Cherri Code** go on either side of an AI action to build a shortcut from a sentence. Build with AI, in this documentation, shows how."),
         .tip("Pick the right one. **Edit code** wants Cherri code. **Edit shortcut** wants a shortcut. Feeding a shortcut into Edit code opens the editor with just the shortcut's name. Feeding text, such as a menu result, into Edit shortcut stops with an error, because text isn't a shortcut."),
     ]),
     GuideSection(id: "log", title: "The Shortcut Log", symbol: "list.bullet.rectangle", blocks: [
@@ -115,7 +150,7 @@ let docTopics: [GuideSection] = [
         .text("**Ask Before Exporting** adds a confirmation before Export (off by default). **Show Export Tip** shows the reminder about the Shortcuts icon in the share sheet on every export (off by default; it always appears once, the first time you export)."),
         .text("**Shortcut Log**, under **Shortcut Actions**, opens the log written by the Log Step and Log If actions. The Shortcut Log page explains what's in it."),
         .text("**Reset Editor to Starter Code** replaces everything in the editor with the starter code. It asks first, and it can't be undone."),
-        .text("**Help** has the Guide, this documentation, and a way to see the welcome screen again."),
+        .text("**Help** has the Guide, this documentation, and a way to see the welcome screen again. **Report an Issue** sends me a report with a note from you. You see everything in it before you send it."),
         .text("**About** shows the app version, the Cherri compiler version and the licenses."),
     ]),
     GuideSection(id: "privacy", title: "Your code and your privacy", symbol: "lock.shield", blocks: [
@@ -123,9 +158,11 @@ let docTopics: [GuideSection] = [
         .text("**Compile** never leaves your device."),
         .text("**Export** sends the compiled shortcut and its name to be signed, and nothing else. By default that is the signing server run by the app's developer, which doesn't keep a copy. If you use Cherri Helper, it goes straight to your own Mac instead and the developer's server isn't involved. Cherri Shortcuts has no accounts, no ads and no analytics."),
         .text("**Import** looks up the iCloud link you give it on Apple's iCloud servers to download that shortcut, and nothing else. The shortcut is turned into code on your device. The Share sheet option only reads the link and hands it to the app. It doesn't use the internet itself."),
+        .text("**Choosing an app** sends the words you search for, and your phone's region, to Apple's App Store search. It happens only when you tap Search. The icons in the results come from Apple too."),
         .text("**Recent shortcuts.** The Import sheet keeps the last 10 shortcuts you downloaded on your device, so you can use one again without downloading it twice. They aren't backed up or sent anywhere. Swipe one to remove it, tap Clear Recent, or turn this off in Settings, which deletes them."),
         .text("**The Shortcut Log** is a text file on your device, shared only between the app and its own actions. A line is added only when one of your shortcuts runs Log Step or Log If, and nothing in it is sent anywhere. If you turn on **Include Device Details**, the line also keeps your iOS version, device, app version, network, battery and thermal details, in the same file on your device. Get Cherri Code and the Edit actions turn shortcuts into code on your device and don't use the internet."),
-        .text("**Make Shortcut from Cherri Code** signs the shortcut the same way Export does, so it sends the compiled shortcut and its name to be signed, to the signing server or your own Mac if you use Cherri Helper, and nothing else. **Get Cherri AI Prompt** builds its prompt on your device."),
+        .text("**Make Shortcut from Cherri Code** signs the shortcut the same way Export does, so it sends the compiled shortcut and its name to be signed, to the signing server or your own Mac if you use Cherri Helper, and nothing else. **Get Cherri AI Prompt** builds its prompt on your device. The AI action you put after it sends your request and the prompt to that AI, under its own privacy rules."),
+        .text("**Reports.** The app keeps a Diagnostic Log of what Compile, Export and Import did, on your device. It leaves your phone only if you send a report. A report has your note, the error, the log, and your app version, iOS version and device model. Your email, a shortcut link and your code are only in it if you add them."),
         .text("If you install the app through TestFlight, Apple collects its own crash and usage data for testing."),
         .tip("The full privacy policy is in Settings, under About."),
     ]),

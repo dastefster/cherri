@@ -1,6 +1,6 @@
 // ===================================
 // What's New Release Notes
-// v0.0.4 BUILD 2026-12-25 00:50
+// v0.0.5 BUILD 2026-12-25 17:49
 // The release notes shown on the What's New screen, and the rule for when it appears on its own: once, the first time the app opens after an update. To add a release, put one WhatsNewRelease at the top of `releases` (newest first). Nothing else needs to change.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -19,6 +19,8 @@ struct WhatsNewItem: Identifiable {
     let detail: String
     // Outline symbols fill in at the heavier default, so they can ask for thinner lines.
     var weight: Font.Weight = .semibold
+    // Puts a link to the AI slideshow under the text.
+    var opensAISetup = false
 
     var id: String { title }
 }
@@ -70,7 +72,51 @@ enum WhatsNew {
 
     // Newest first. Keep titles short and details to a sentence or two, written for someone who has never read the code.
     static let releases: [WhatsNewRelease] = [
-        WhatsNewRelease(version: "1.1.2", items: [
+        // 1.1.2 was pulled before it went live, so its notes are in here too.
+        WhatsNewRelease(version: "1.2.0", items: [
+            WhatsNewItem(
+                symbol: "sparkles",
+                color: .purple,
+                title: "Build shortcuts with AI",
+                detail: "Say what you want and get a finished shortcut. Two new Shortcuts actions, Get Cherri AI Prompt and Make Shortcut from Cherri Code, go on either side of the AI action you like best. Results vary by model.",
+                opensAISetup: true
+            ),
+            WhatsNewItem(
+                symbol: "magnifyingglass",
+                color: .orange,
+                title: "Find actions",
+                detail: "Search your contacts, calendar events, reminders, photos, notes, mail and messages, and filter files. The action picker builds the filter for you, with sorting and a limit."
+            ),
+            WhatsNewItem(
+                symbol: "deskclock",
+                color: .blue,
+                title: "Automations",
+                detail: "Start a shortcut at a time, at a place, or when a message, an email or a notification comes in, and much more. Open Automations at the top of the action picker."
+            ),
+            WhatsNewItem(
+                symbol: "list.bullet.rectangle.fill",
+                color: .indigo,
+                title: "Action picker",
+                detail: "Choose apps by name, pick values from menus, and choose from the variables already in your code. Favorites have their own screen."
+            ),
+            WhatsNewItem(
+                symbol: "text.line.first.and.arrowtriangle.forward",
+                color: .teal,
+                title: "Shortcut Log",
+                detail: "Log If writes a line only when a condition is met. Lines can have a title, device details, images and files, and you can share the log as text or JSON."
+            ),
+            WhatsNewItem(
+                symbol: "flag.fill",
+                color: .green,
+                title: "Report an Issue",
+                detail: "Send a report from an error message or from Settings. You see everything in it first, and your code is only included if you turn that on."
+            ),
+            WhatsNewItem(
+                symbol: "square.and.arrow.up.fill",
+                color: .blue,
+                title: "Quicker Export",
+                detail: "Export no longer asks first. To bring the question back, turn on Ask Before Exporting in Settings."
+            ),
             WhatsNewItem(
                 symbol: "moon.fill",
                 color: .purple,
@@ -89,7 +135,7 @@ enum WhatsNew {
                 symbol: "ladybug.slash",
                 color: .red,
                 title: "Fixes",
-                detail: "Blank actions no longer crash an import, and \"is less than\" now works inside && and || conditions.",
+                detail: "Calculations no longer lose a part, and += works with decimals, lists and action results. Imports keep more, including \"is between\", dates and Current Date, and blank actions no longer crash them.",
                 weight: .regular
             )
         ]),
