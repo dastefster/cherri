@@ -650,3 +650,54 @@ struct DiagnosticLogDetailTests {
         #expect(on.log == "LOG-WITH-CODE")
     }
 }
+
+// ===================================
+// AI ANSWERS
+// ===================================
+
+struct AIAnswerTests {
+    private func compile(_ code: String) -> String? {
+        var error: NSError?
+        return CherriCompile(code, "Example", &error).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @Test func unwrapsAFencedAnswer() {
+        let code = "const n = 1\nshow(\"{n}\")"
+        #expect(AIAnswer.unfenced("```cherri\n\(code)\n```") == code)
+        #expect(AIAnswer.unfenced("\n```\n\(code)\n```\n\nThis shortcut shows a number.") == code)
+        #expect(AIAnswer.unfenced("```\n\(code)") == code)
+        #expect(AIAnswer.unfenced(code) == code)
+        let text = "show(\"```\")\n```"
+        #expect(AIAnswer.unfenced(text) == text)
+    }
+
+    @Test func readsNotesOnTheirOwnLineAndAfterCode() {
+        let code = "#trigger leave // TODO: pick the place in Shortcuts\n// MISSING: no action to order a pizza\nvibrate()\n// MISSING: no action to order a pizza\nshow(\"// TODO: not a note\")\n// just a comment"
+        #expect(AIAnswer.notes(in: code) == .init(missing: ["no action to order a pizza"], toDo: ["pick the place in Shortcuts"]))
+        #expect(AIAnswer.addingNotes(to: "// just a comment\nvibrate()") == nil)
+    }
+
+    // The quotes, braces, link and backslash are what could break the comment's own code.
+    @Test func notesBecomeTheFirstActionAndCompile() throws {
+        let sources = [
+            "#define name Test\n#trigger leave\n// TODO: pick the place in Shortcuts\n// MISSING: can't open \"Bob's\" {app} at https://a.b/c \\\nvibrate()",
+            "@l: array\n@l += \"a\"\nmenu \"Pick\" {\nitem \"A\":\n    // MISSING: no such action\n    vibrate()\n}",
+            "function twice(number n): number {\n    const d = @n * 2\n    output(\"{d}\")\n}\n// TODO: check this\nconst x = twice(4)\nshow(\"{x}\")",
+            "vibrate()\n// TODO: add Open App for Roblox in Shortcuts",
+        ]
+        for source in sources {
+            let plain = try #require(compile(source), "\(source)")
+            let noted = try #require(AIAnswer.addingNotes(to: source))
+            let annotated = try #require(compile(noted), "\(noted)")
+            #expect(EmptyShortcutCheck.actionCount(inPlist: Data(annotated.utf8)) == EmptyShortcutCheck.actionCount(inPlist: Data(plain.utf8)) + 1)
+            #expect(EmptyShortcutCheck.triggerCount(inPlist: Data(annotated.utf8)) == EmptyShortcutCheck.triggerCount(inPlist: Data(plain.utf8)))
+            let first = annotated.components(separatedBy: "<string>is.workflow.actions.").dropFirst().first
+            #expect(source.hasPrefix("function") || first?.hasPrefix("comment") == true)
+        }
+        let noted = try #require(AIAnswer.addingNotes(to: sources[0]))
+        let first = try #require(compile(noted))
+        #expect(first.contains("Bob"))
+        #expect(first.contains("{app}"))
+        #expect(first.contains("https://a.b/c"))
+    }
+}

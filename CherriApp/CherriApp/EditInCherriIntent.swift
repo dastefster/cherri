@@ -1,7 +1,7 @@
 
 // ===================================
 // Edit in Cherri Intent
-// v0.0.3 BUILD 2026-12-17 17:21
+// v0.0.4 BUILD 2026-12-25 18:18
 // Cherri Shortcuts' second real Shortcuts action: hands Cherri code to the app, which opens with the code loaded in the editor, ready to edit and compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -56,6 +56,7 @@ struct EditInCherriIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        let code = AIAnswer.unfenced(code)
         guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw EditInCherriError.noCode
         }

@@ -1,7 +1,7 @@
 // ===================================
 // Make Shortcut From Cherri Code Intent
-// v0.0.7 BUILD 2026-12-21 16:27
-// A Shortcuts action that compiles Cherri code, signs it the way Export does, and returns the finished .shortcut file, so a shortcut can hand it straight to the Shortcuts import screen without opening the app.
+// v0.0.8 BUILD 2026-12-25 18:18
+// A Shortcuts action that compiles Cherri code, signs it the way Export does, and returns the finished .shortcut file, so a shortcut can hand it straight to the Shortcuts import screen without opening the app. Notes an AI left about missing steps become a Comment action at the top.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -58,21 +58,15 @@ struct MakeShortcutFromCherriCodeIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
-        let source = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = AIAnswer.unfenced(code).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !source.isEmpty else { throw MakeShortcutError.emptyCode }
         let name = Self.shortcutName(from: source)
         DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: started (\(source.split(separator: "\n", omittingEmptySubsequences: false).count) lines)", detail: source)
 
         // Compiled off the main thread, the same way Export does it.
-        let plist: Data
+        var plist: Data
         do {
-            plist = try await Task.detached(priority: .userInitiated) { () throws -> Data in
-                var error: NSError?
-                guard let data = CherriCompile(source, "Shortcut", &error) else {
-                    throw error ?? NSError(domain: "CherriApp", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unknown error"])
-                }
-                return data
-            }.value
+            plist = try await Self.compile(source)
         } catch {
             DiagnosticLog.log("compile", "Failed (Make Shortcut action): \(error.localizedDescription)", level: .error)
             Self.debugLog("compile failed for \"\(name)\": \(error.localizedDescription)")
@@ -84,6 +78,16 @@ struct MakeShortcutFromCherriCodeIntent: AppIntent {
             let message = EmptyShortcutCheck.message(for: source)
             DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: nothing to build. \(message)", level: .error)
             throw MakeShortcutError.nothingToBuild(message)
+        }
+
+        // After the check above, which has to count only what the code itself does. The notes are extra, so if they won't compile the shortcut goes out without them.
+        if let annotated = AIAnswer.addingNotes(to: source) {
+            do {
+                plist = try await Self.compile(annotated)
+                DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: added the code's MISSING and TODO notes as a comment")
+            } catch {
+                DiagnosticLog.log("intent", "Make Shortcut from Cherri Code: couldn't add the notes: \(error.localizedDescription)", level: .warning)
+            }
         }
 
         if EmptyShortcutCheck.triggerCount(inPlist: plist) > 0 {
@@ -108,6 +112,16 @@ struct MakeShortcutFromCherriCodeIntent: AppIntent {
     // ===================================
     // HELPERS
     // ===================================
+
+    private static func compile(_ source: String) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) { () throws -> Data in
+            var error: NSError?
+            guard let data = CherriCompile(source, "Shortcut", &error) else {
+                throw error ?? NSError(domain: "CherriApp", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unknown error"])
+            }
+            return data
+        }.value
+    }
 
     // Same rule as Export: the name comes from "#define name", falls back to "Shortcut", and file-name-hostile characters are swapped out.
     // This copies ContentView's private helper, so a later cleanup can move both onto one shared function.
