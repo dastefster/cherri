@@ -147,6 +147,44 @@ action 'addnewreminder' addNewReminder(
     variable ?images: 'WFImages'
 )
 
+enum reminderSortBy {
+    'Title',
+    'Due Date',
+    'Priority',
+    'Completion Date',
+    'List',
+    'File Extension',
+    'File Path',
+    'Date Created',
+    'Last Modified Date',
+    'Name',
+    'Random',
+}
+
+enum reminderSortOrder {
+    'A to Z',
+    'Z to A',
+    'Latest First',
+    'Oldest First',
+    'Ascending',
+    'Descending',
+}
+
+// [Doc]: [Reminders] Find Reminders: Search your reminders, narrowed down with a 'where' filter.
+action 'filter.reminders' findReminders(
+    reminderSortBy ?sortBy: 'WFContentItemSortProperty',
+    reminderSortOrder ?sortOrder: 'WFContentItemSortOrder',
+    number ?limit: 'WFContentItemLimitNumber'
+)
+
+// [Doc]: [Reminders] Filter Reminders: Narrow down a list of reminders with a 'where' filter.
+action 'filter.reminders' filterReminders(
+    variable reminders: 'WFContentItemInputParameter',
+    reminderSortBy ?sortBy: 'WFContentItemSortProperty',
+    reminderSortOrder ?sortOrder: 'WFContentItemSortOrder',
+    number ?limit: 'WFContentItemLimitNumber'
+)
+
 // [Doc]: [Reminders] Get Upcoming Reminders: Get the reminders that are coming up.
 action 'getupcomingreminders' getUpcomingReminders(): array
 

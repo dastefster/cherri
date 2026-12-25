@@ -42,6 +42,7 @@ const (
 	filterRequiredDate
 	filterDuration
 	filterNumber
+	filterTags
 )
 
 type filterField struct {
@@ -86,6 +87,8 @@ type contentFilterSpec struct {
 	choices map[string][]string
 	// clockUnits adds seconds, minutes and hours to the units of a period.
 	clockUnits bool
+	// periodUnits replaces the units of a period, by property.
+	periodUnits map[string][]filterUnit
 	// required is the property whose row can't be removed. It applies to every result, even when the other rows match any.
 	required string
 	// defaultWhere is what Shortcuts uses, but doesn't store, when the filter was never touched.
@@ -153,6 +156,32 @@ var contentFilterSpecs = map[string]*contentFilterSpec{
 		required:     "Start Date",
 		defaultWhere: `"Start Date" inTheNext 7 days`,
 	},
+	"is.workflow.actions.filter.reminders": {
+		find:   "findReminders",
+		filter: "filterReminders",
+		fields: append(namedFields([]string{"Name", "Title", "Notes", "URL", "File Extension", "File Path"}, filterText),
+			filterField{"Tags", "Tags", filterTags},
+			filterField{"List", "List", filterChoice},
+			filterField{"Priority", "Priority", filterChoice},
+			filterField{"Due Date", "Due Date", filterDate},
+			filterField{"Completion Date", "Completion Date", filterDate},
+			filterField{"Date Created", "Creation Date", filterTimestamp},
+			filterField{"Last Modified Date", "Last Modified Date", filterTimestamp},
+			filterField{"Is Completed", "Is Completed", filterBool},
+			filterField{"Is Flagged", "Is Flagged", filterBool},
+			filterField{"Has Subtasks", "Has Subtasks", filterBool},
+			filterField{"Has Alarms", "Has Alarms", filterBool},
+		),
+		sortNames: map[string]string{"Date Created": "Creation Date"},
+		choices: map[string][]string{
+			"Priority": {"None", "Low", "Medium", "High"},
+		},
+		periodUnits: map[string][]filterUnit{
+			"Due Date":           minuteFilterUnits,
+			"Creation Date":      clockFilterUnits,
+			"Last Modified Date": clockFilterUnits,
+		},
+	},
 }
 
 // negatedNames are menu entries for the opposite of a yes or no property.
@@ -162,6 +191,9 @@ var negatedNames = map[string]string{
 	"Is Not All Day":      "Is All Day",
 	"Is Not Canceled":     "Is Canceled",
 	"Organizer Is Not Me": "Organizer Is Me",
+	"Is Not Completed":    "Is Completed",
+	"Is Not Flagged":      "Is Flagged",
+	"Has No Subtasks":     "Has Subtasks",
 }
 
 var textOperators = []filterOperator{
@@ -176,6 +208,9 @@ var textOperators = []filterOperator{
 var choiceOperators = textOperators[:2]
 
 var boolOperators = textOperators[:1]
+
+// Tags can only be checked for containing something.
+var tagOperators = textOperators[2:4]
 
 var dateOperators = []filterOperator{
 	{word: "==", code: 4, count: 1},
@@ -210,6 +245,9 @@ var durationUnits = []filterUnit{{"seconds", 128}, {"minutes", 64}, {"hours", 32
 
 var clockFilterUnits = append([]filterUnit{{"seconds", 128}, {"minutes", 64}, {"hours", 32}}, filterUnits...)
 
+// Some periods go down to minutes, but not seconds.
+var minuteFilterUnits = clockFilterUnits[1:]
+
 // sizeUnits are NSByteCountFormatter unit values.
 var sizeUnits = []filterUnit{
 	{"bytes", 1},
@@ -241,6 +279,8 @@ func operatorsFor(kind filterKind) []filterOperator {
 		return choiceOperators
 	case filterBool:
 		return boolOperators
+	case filterTags:
+		return tagOperators
 	case filterDate:
 		return dateOperators
 	case filterTimestamp:
@@ -255,12 +295,15 @@ func operatorsFor(kind filterKind) []filterOperator {
 }
 
 // unitsFor lists the units that can follow a comparison's number, if it takes one.
-func unitsFor(spec *contentFilterSpec, kind filterKind, operator filterOperator) []filterUnit {
+func unitsFor(spec *contentFilterSpec, field filterField, operator filterOperator) []filterUnit {
+	var kind = field.kind
 	switch {
 	case kind == filterSize:
 		return sizeUnits
 	case kind == filterDuration:
 		return durationUnits
+	case operator.period && spec.periodUnits[field.property] != nil:
+		return spec.periodUnits[field.property]
 	case operator.period && spec.clockUnits:
 		return clockFilterUnits
 	case operator.period:
@@ -477,7 +520,7 @@ func collectFilterRow(spec *contentFilterSpec) filterRow {
 		row.values[0].value = choices[choiceIdx]
 	}
 
-	if units := unitsFor(spec, row.field.kind, row.operator); units != nil {
+	if units := unitsFor(spec, row.field, row.operator); units != nil {
 		skipInlineWhitespace()
 		var unit = collectFilterWord()
 		var words []string
@@ -765,7 +808,9 @@ func decompContentFind(spec *contentFilterSpec, action *ShortcutAction) (code st
 		}
 		written[sortPropertyKey] = strconv.Quote(name)
 	}
-	if stored, found := params[sortOrderKey]; found {
+	// Shortcuts keeps the order left over from an earlier sort. It does nothing without a sort, or with a random one.
+	var sorted = written[sortPropertyKey] != "" && written[sortPropertyKey] != strconv.Quote("Random")
+	if stored, found := params[sortOrderKey]; found && sorted {
 		var name, isText = stored.(string)
 		if !isText {
 			return "", "its sort order is a variable"
@@ -919,7 +964,7 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 	var values, _ = template["Values"].(map[string]any)
 	var unreadable = "the value for " + field.name + " can't be written in code"
 
-	if units := unitsFor(spec, field.kind, operator); units != nil {
+	if units := unitsFor(spec, field, operator); units != nil {
 		var unitKey = "Unit"
 		if field.kind == filterSize {
 			unitKey = "ByteCountUnit"
