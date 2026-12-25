@@ -50,7 +50,21 @@ func cardEntry(entry map[string]any, kind string) (string, bool) {
 
 // emailCardValue is a contact field holding just this address.
 func emailCardValue(address string) map[string]any {
-	var card = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:;;;;\r\nFN:" + address + "\r\nEMAIL;type=INTERNET:" + address + "\r\nEND:VCARD\r\n"
+	return singleCardValue("EMAIL;type=INTERNET", contactEmailProperty, address)
+}
+
+// handleCardValue is a contact field holding just the phone number or email address a message comes from.
+func handleCardValue(handle string) map[string]any {
+	if strings.Contains(handle, "@") {
+		return emailCardValue(handle)
+	}
+
+	return singleCardValue("TEL;type=CELL", contactPhoneProperty, handle)
+}
+
+// singleCardValue is a contact field on a card made up of one value.
+func singleCardValue(line string, property int, value string) map[string]any {
+	var card = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:;;;;\r\nFN:" + value + "\r\n" + line + ":" + value + "\r\nEND:VCARD\r\n"
 
 	return map[string]any{
 		"WFSerializationType": "WFContactFieldValue",
@@ -58,7 +72,7 @@ func emailCardValue(address string) map[string]any {
 			"WFContactFieldValues": []map[string]any{{
 				"WFContactData":       []byte(card),
 				"WFContactMultivalue": 0,
-				"WFContactProperty":   contactEmailProperty,
+				"WFContactProperty":   property,
 			}},
 		},
 	}

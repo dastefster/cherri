@@ -19,15 +19,16 @@ import (
 )
 
 const (
-	contentFilterKey    = "WFContentItemFilter"
-	predicateTableType  = "WFContentPredicateTableTemplate"
-	linkStateType       = "WFLinkDynamicOptionSubstitutableState"
-	sortPropertyKey     = "WFContentItemSortProperty"
-	sortOrderKey        = "WFContentItemSortOrder"
-	limitEnabledKey     = "WFContentItemLimitEnabled"
-	limitNumberKey      = "WFContentItemLimitNumber"
-	contentInputKey     = "WFContentItemInputParameter"
-	contentLimitDefault = 5 // What Shortcuts uses when Limit is on and the number was never changed.
+	contentFilterKey       = "WFContentItemFilter"
+	predicateTableType     = "WFContentPredicateTableTemplate"
+	linkStateType          = "WFLinkDynamicOptionSubstitutableState"
+	sortPropertyKey        = "WFContentItemSortProperty"
+	sortOrderKey           = "WFContentItemSortOrder"
+	limitEnabledKey        = "WFContentItemLimitEnabled"
+	limitNumberKey         = "WFContentItemLimitNumber"
+	contentInputKey        = "WFContentItemInputParameter"
+	contactHandleStateType = "WFContactHandleSubstitutableState"
+	contentLimitDefault    = 5 // What Shortcuts uses when Limit is on and the number was never changed.
 )
 
 type filterKind int
@@ -48,6 +49,7 @@ const (
 	filterClock
 	filterRate
 	filterLinked
+	filterSender
 )
 
 // filterLink builds what Shortcuts stores for something picked from the user's own, like a folder, from the name
@@ -78,6 +80,7 @@ type filterRow struct {
 	values   []actionArgument
 	unit     int
 	id       string // The ID of a linked item, when code writes it.
+	locked   bool   // The row Shortcuts always applies.
 }
 
 type contentFilter struct {
@@ -109,6 +112,10 @@ type contentFilterSpec struct {
 	links map[string]filterLink
 	// intent describes the app behind the action, which Shortcuts stores on the action.
 	intent appIntent
+	// boundedFirst is the property whose first row is marked that way. Rows added after it offer more comparisons.
+	boundedFirst string
+	// unsetTrue are the yes or no properties whose row stores no value while it says yes.
+	unsetTrue []string
 }
 
 func (spec *contentFilterSpec) operatorsFor(field filterField) []filterOperator {
@@ -267,6 +274,54 @@ var contentFilterSpecs = map[string]*contentFilterSpec{
 			requiresAppInstallation: true,
 		},
 	},
+	// Mail calls this Find Messages, and so does Messages.
+	"com.apple.mobilemail.MailMessageEntity": {
+		find:   "findEmails",
+		filter: "filterEmails",
+		fields: []filterField{
+			{"Subject", "subject", filterText},
+			{"Body", "body", filterText},
+			{"Date Received", "dateReceived", filterDate},
+			{"Read", "isRead", filterBool},
+		},
+		sortNames: map[string]string{"Subject": "subject", "Body": "body", "Date Received": "dateReceived", "Read": "isRead"},
+		operators: map[string][]filterOperator{
+			"body": tagOperators,
+		},
+		clockUnits:   true,
+		boundedFirst: "dateReceived",
+		intent: appIntent{
+			name:                    "Mail",
+			bundleIdentifier:        "com.apple.mobilemail",
+			appIntentIdentifier:     "MailMessageEntity",
+			requiresAppInstallation: true,
+		},
+	},
+	"com.apple.MobileSMS.MessageEntity": {
+		find:   "findMessages",
+		filter: "filterMessages",
+		fields: []filterField{
+			{"Sender", "author", filterSender},
+			{"Subject", "subject", filterText},
+			{"Body", "body", filterText},
+			{"Date", "date", filterDate},
+			{"Is Read", "isRead", filterBool},
+		},
+		sortNames: map[string]string{"Subject": "subject", "Body": "body", "Date": "date", "Is Read": "isRead"},
+		operators: map[string][]filterOperator{
+			"author": choiceOperators,
+			"body":   tagOperators,
+		},
+		clockUnits:   true,
+		boundedFirst: "date",
+		unsetTrue:    []string{"isRead"},
+		intent: appIntent{
+			name:                    "Messages",
+			bundleIdentifier:        "com.apple.MobileSMS",
+			appIntentIdentifier:     "MessageEntity",
+			requiresAppInstallation: true,
+		},
+	},
 }
 
 // noteFolder is a folder as Shortcuts stores it. Only the default one has the same ID for everyone.
@@ -288,6 +343,8 @@ func noteTag(name string) (string, string) {
 // negatedNames are menu entries for the opposite of a yes or no property.
 var negatedNames = map[string]string{
 	"Has No Photo":              "Has Photo",
+	"Not Read":                  "Read",
+	"Not Is Read":               "Is Read",
 	"Has No Alarms":             "Has Alarms",
 	"Is Not All Day":            "Is All Day",
 	"Is Not Canceled":           "Is Canceled",
@@ -317,7 +374,7 @@ var isOperators = textOperators[:1]
 
 var containsOperators = textOperators[2:3]
 
-// Tags can only be checked for containing something.
+// Tags, and the body of an email, can only be checked for containing something.
 var tagOperators = textOperators[2:4]
 
 var dateOperators = []filterOperator{
@@ -377,6 +434,8 @@ var sizeOperators = dateOperators[:6]
 // A frame rate can only be above or below something.
 var rateOperators = []filterOperator{dateOperators[2], dateOperators[4]}
 
+var handleRegex = regexp.MustCompile(`^([^\s@]+@[^\s@]+|[+*#\p{Zs}\d().\-]*\d[+*#\p{Zs}\d().\-]*)$`)
+
 var dateLayouts = []string{"2006-01-02", "2006-01-02 15:04"}
 
 // clockLayouts are matched after spaces are taken out.
@@ -399,7 +458,7 @@ func operatorsFor(kind filterKind) []filterOperator {
 		return boolOperators
 	case filterTags:
 		return tagOperators
-	case filterDate:
+	case filterDate, filterRequiredDate:
 		return dateOperators
 	case filterTimestamp, filterClock:
 		return timestampOperators
@@ -407,8 +466,6 @@ func operatorsFor(kind filterKind) []filterOperator {
 		return rateOperators
 	case filterSize, filterDuration, filterNumber:
 		return sizeOperators
-	case filterRequiredDate:
-		return requiredDateOperators
 	default:
 		return textOperators
 	}
@@ -504,29 +561,31 @@ func collectFilterGroup(spec *contentFilterSpec) *contentFilter {
 	return group
 }
 
-// requiredFilter puts the row Shortcuts always applies first. The prefix only covers the rows after it.
+// requiredFilter puts the row Shortcuts always applies first. The prefix only covers the rows after it, which can
+// compare the same property again in any way.
 func requiredFilter(spec *contentFilterSpec, filter *contentFilter, group *contentFilter) *contentFilter {
 	var isRequired = func(row filterRow) bool { return row.field.property == spec.required }
-	if group != nil && slices.ContainsFunc(group.rows, isRequired) {
-		parserError(fmt.Sprintf("\"%s\" always applies, so it goes outside the parentheses. %s", spec.required, requiredFilterHint(spec)))
-	}
-
-	var result = &contentFilter{prefix: conditionFilterPrefixes[And]}
-	var others []filterRow
-	for _, row := range filter.rows {
-		if isRequired(row) {
-			result.rows = append(result.rows, row)
-		} else {
-			others = append(others, row)
+	var lockedIdx = slices.IndexFunc(filter.rows, func(row filterRow) bool {
+		return isRequired(row) && boundsSearch(row.operator.code)
+	})
+	if lockedIdx == -1 {
+		if group != nil && slices.ContainsFunc(group.rows, isRequired) {
+			parserError(fmt.Sprintf("\"%s\" always applies, so it goes outside the parentheses. %s", spec.required, requiredFilterHint(spec)))
 		}
+		if i := slices.IndexFunc(filter.rows, isRequired); i != -1 {
+			parserError(fmt.Sprintf("'%s' doesn't work with the \"%s\" that always applies. Use one of: %s",
+				filter.rows[i].operator.word, spec.required, operatorWords(requiredDateOperators)))
+		}
+		parserError(fmt.Sprintf("This filter needs \"%s\", like: where %s", spec.required, spec.defaultWhere))
 	}
-	if len(result.rows) != 1 {
-		parserError(fmt.Sprintf("This filter needs \"%s\" exactly once, like: where %s", spec.required, spec.defaultWhere))
-	}
+	var locked = filter.rows[lockedIdx]
+	locked.locked = true
+	var result = &contentFilter{prefix: conditionFilterPrefixes[And], rows: []filterRow{locked}}
+	var others = slices.Delete(slices.Clone(filter.rows), lockedIdx, lockedIdx+1)
 	if group != nil {
 		if group.prefix == conditionFilterPrefixes[Or] {
 			if len(others) > 0 {
-				parserError(fmt.Sprintf("Next to a group with '||', the only other comparison can be \"%s\".", spec.required))
+				parserError(fmt.Sprintf("Next to a group with '||', the only other comparison can be the \"%s\" that always applies.", spec.required))
 			}
 			result.prefix = group.prefix
 		}
@@ -535,6 +594,20 @@ func requiredFilter(spec *contentFilterSpec, filter *contentFilter, group *conte
 	result.rows = append(result.rows, others...)
 
 	return result
+}
+
+// boundsSearch reports whether a comparison gives a search a range to look in, which a first date row has to.
+func boundsSearch(code int) bool {
+	return slices.ContainsFunc(requiredDateOperators, func(o filterOperator) bool { return o.code == code })
+}
+
+func operatorWords(operators []filterOperator) string {
+	var words []string
+	for _, o := range operators {
+		words = append(words, o.word)
+	}
+
+	return strings.Join(words, " ")
 }
 
 func requiredFilterHint(spec *contentFilterSpec) string {
@@ -620,11 +693,7 @@ func collectFilterRow(spec *contentFilterSpec) filterRow {
 	var operators = spec.operatorsFor(row.field)
 	var operatorIdx = slices.IndexFunc(operators, func(o filterOperator) bool { return o.word == word })
 	if operatorIdx == -1 {
-		var words []string
-		for _, o := range operators {
-			words = append(words, o.word)
-		}
-		parserError(fmt.Sprintf("'%s' doesn't work with \"%s\". Use one of: %s", word, row.field.name, strings.Join(words, " ")))
+		parserError(fmt.Sprintf("'%s' doesn't work with \"%s\". Use one of: %s", word, row.field.name, operatorWords(operators)))
 	}
 	row.operator = operators[operatorIdx]
 
@@ -785,6 +854,10 @@ func checkFilterValue(row filterRow, valueType tokenType, value any) {
 		if !isText || (valueType == String && strings.Contains(value.(string), "{")) {
 			parserError(fmt.Sprintf("\"%s\" needs its name typed out in quotes. Shortcuts can't take a variable there.", name))
 		}
+	case filterSender:
+		if !isText || !isHandle(value.(string)) {
+			parserError(fmt.Sprintf("\"%s\" needs a phone number or email address typed out in quotes.", name))
+		}
 	case filterDate, filterTimestamp, filterRequiredDate:
 		if valueType == Variable {
 			return
@@ -909,6 +982,7 @@ func isPickNote(comment string) bool {
 
 func makeContentFilter(spec *contentFilterSpec, filter *contentFilter) map[string]any {
 	var templates = []any{}
+	var firstSeen bool
 	for _, row := range filter.rows {
 		var template = map[string]any{
 			"Property":  row.field.property,
@@ -916,9 +990,15 @@ func makeContentFilter(spec *contentFilterSpec, filter *contentFilter) map[strin
 			"Removable": true,
 			"Values":    makeFilterValues(spec, row),
 		}
-		if row.field.kind == filterRequiredDate {
+		if row.locked {
 			template["Removable"] = false
 			template["Bounded"] = true
+		}
+		if row.field.property == spec.boundedFirst && !firstSeen {
+			firstSeen = true
+			if boundsSearch(row.operator.code) {
+				template["Bounded"] = true
+			}
 		}
 		templates = append(templates, template)
 	}
@@ -972,6 +1052,11 @@ func makeFilterValues(spec *contentFilterSpec, row filterRow) map[string]any {
 			}
 		case filterBool:
 			values["Bool"] = arg.value
+		case filterSender:
+			values["ContactHandle"] = map[string]any{
+				"Value":               handleCardValue(arg.value.(string)),
+				"WFSerializationType": contactHandleStateType,
+			}
 		case filterLinked:
 			var title, id = spec.links[row.field.property](arg.value.(string))
 			if row.id != "" {
@@ -1157,8 +1242,10 @@ func decompContentFilter(spec *contentFilterSpec, filter any) (where string, pro
 		return "", "its filter doesn't say whether to match all or any"
 	}
 
-	var required, comparisons []string
-	for _, row := range rows {
+	var lockedIdx = lockedRow(spec, rows)
+	var required string
+	var comparisons []string
+	for i, row := range rows {
 		var template, isMap = row.(map[string]any)
 		if !isMap {
 			return "", "a filter row can't be read"
@@ -1167,23 +1254,48 @@ func decompContentFilter(spec *contentFilterSpec, filter any) (where string, pro
 		if rowProblem != "" {
 			return "", rowProblem
 		}
-		if spec.required != "" && template["Property"] == spec.required {
-			required = append(required, comparison)
+		if i == lockedIdx {
+			if code, _ := wholeNumber(template["Operator"]); !boundsSearch(code) {
+				return "", "its " + spec.required + " uses a comparison that can't come first"
+			}
+			required = comparison
 		} else {
 			comparisons = append(comparisons, comparison)
 		}
 	}
 	if spec.required != "" {
-		if len(required) != 1 {
-			return "", fmt.Sprintf("its filter has %d rows for %s", len(required), spec.required)
+		if required == "" {
+			return "", "its filter has no " + spec.required
 		}
 		if prefix == conditionFilterPrefixes[Or] && len(comparisons) > 1 {
-			return fmt.Sprintf(" where %s && (%s)", required[0], strings.Join(comparisons, " || ")), ""
+			return fmt.Sprintf(" where %s && (%s)", required, strings.Join(comparisons, " || ")), ""
 		}
-		return " where " + strings.Join(append(required, comparisons...), " && "), ""
+		return " where " + strings.Join(append([]string{required}, comparisons...), " && "), ""
 	}
 
 	return " where " + strings.Join(comparisons, fmt.Sprintf(" %s ", convertFilterPrefix(prefix))), ""
+}
+
+// lockedRow finds the row Shortcuts always applies, or -1 when there's none.
+func lockedRow(spec *contentFilterSpec, rows []any) int {
+	if spec.required == "" {
+		return -1
+	}
+	var first = -1
+	for i, row := range rows {
+		var template, _ = row.(map[string]any)
+		if template["Property"] != spec.required {
+			continue
+		}
+		if removable, stored := template["Removable"].(bool); stored && !removable {
+			return i
+		}
+		if first == -1 {
+			first = i
+		}
+	}
+
+	return first
 }
 
 func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparison string, problem string) {
@@ -1199,7 +1311,7 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 		return "", "it filters on " + property
 	}
 	var field = spec.fields[fieldIdx]
-	if isTrue(template["Bounded"]) && field.kind != filterRequiredDate {
+	if isTrue(template["Bounded"]) && field.kind != filterRequiredDate && property != spec.boundedFirst {
 		return "", field.name + " is bounded by date"
 	}
 
@@ -1246,6 +1358,18 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 		return fmt.Sprintf("%s %s", comparison, strconv.FormatFloat(rate, 'f', -1, 64)), ""
 	}
 
+	if field.kind == filterSender {
+		var stored, found = values["ContactHandle"]
+		if !found {
+			return "", "no value is filled in for " + field.name
+		}
+		var handle, ok = decompSender(stored)
+		if !ok {
+			return "", unreadable
+		}
+		return comparison + " " + quoteTyped(handle), ""
+	}
+
 	if field.kind == filterLinked {
 		var stored, found = values["Enumeration"]
 		if !found {
@@ -1272,6 +1396,10 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 		keys = []string{"Email"}
 	default:
 		keys = []string{"String"}
+	}
+
+	if _, found := values["Bool"]; !found && slices.Contains(spec.unsetTrue, property) {
+		return comparison + " true", ""
 	}
 
 	for i := 0; i < operator.count; i++ {
@@ -1311,6 +1439,26 @@ func decompLink(link filterLink, stored any) (written string, ok bool) {
 	}
 
 	return written, true
+}
+
+// isHandle reports whether this is something a message can come from: a phone number or an email address.
+func isHandle(text string) bool {
+	return handleRegex.MatchString(text)
+}
+
+// decompSender reads the phone number or email address a sender row looks for, leaving the rest of the contact's
+// card behind.
+func decompSender(stored any) (string, bool) {
+	var state, _ = stored.(map[string]any)
+	if state["WFSerializationType"] != contactHandleStateType {
+		return "", false
+	}
+	var handles, ok = storedContacts(state["Value"], true)
+	if !ok || len(handles) != 1 || !isHandle(handles[0]) {
+		return "", false
+	}
+
+	return handles[0], true
 }
 
 // quoteTyped writes typed text as a string. Braces would be read back as a variable, so that text is written raw.
