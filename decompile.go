@@ -716,6 +716,8 @@ func decompNumberValue(action *ShortcutAction) (nonLiteral bool) {
 		switch v := value.(type) {
 		case uint64:
 			number = int(v)
+		case int64: // Negative.
+			number = int(v)
 		case float64:
 			number = v
 		}
@@ -1066,6 +1068,12 @@ func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
 		conditionInt = uint64(conditions[LessThan])
 	}
 	var conditionalOperator = matchConditionOperator(int(conditionInt))
+	switch conditionInt {
+	case 1000: // A date compared with an amount of time has codes of its own.
+		conditionalOperator = GreaterThan
+	case 1001:
+		conditionalOperator = LessThan
+	}
 	if conditionalOperator == "" {
 		decompError(fmt.Sprintf("Invalid conditional %v", conditionInt), action)
 	}
@@ -1078,26 +1086,26 @@ func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
 	if conditionalOperator == Any || conditionalOperator == Empty {
 		return
 	}
+	if conditionalOperator == IsToday {
+		code.WriteString(fmt.Sprintf(" %s", conditionalOperator))
+		return
+	}
 
 	code.WriteString(fmt.Sprintf(" %s ", conditionalOperator))
 
 	if choice, isChoice := decompLinkEnumeration(condition); isChoice {
 		code.WriteString(decompValue(choice))
 	} else if condition["WFNumberValue"] != nil && condition["WFNumberValue"] != "" {
-		if reflect.TypeOf(condition["WFNumberValue"]).Kind() == reflect.String {
-			// Shortcuts stores a typed number as text, and it can have a decimal part ("0.1") or use a comma ("0,1").
-			var numberText = strings.Replace(condition["WFNumberValue"].(string), ",", ".", 1)
-			if strings.Contains(numberText, ".") {
-				var floatValue, floatErr = strconv.ParseFloat(numberText, 64)
-				handle(floatErr)
-				code.WriteString(decompValue(floatValue))
-			} else {
-				var numberValue, convErr = strconv.Atoi(numberText)
-				handle(convErr)
-				code.WriteString(decompValue(numberValue))
-			}
-		} else {
-			code.WriteString(decompValue(condition["WFNumberValue"]))
+		code.WriteString(decompConditionNumber(condition["WFNumberValue"]))
+		if conditionalOperator == Between && condition["WFAnotherNumber"] != nil {
+			code.WriteString(" " + decompConditionNumber(condition["WFAnotherNumber"]))
+		}
+	} else if condition["WFDuration"] != nil {
+		code.WriteString(decompValue(condition["WFDuration"]))
+	} else if condition["WFDate"] != nil {
+		code.WriteString(decompValue(condition["WFDate"]))
+		if conditionalOperator == Between && condition["WFAnotherDate"] != nil {
+			code.WriteString(" " + decompValue(condition["WFAnotherDate"]))
 		}
 	} else if _, foundStr := condition["WFConditionalActionString"]; foundStr {
 		code.WriteString(decompValue(condition["WFConditionalActionString"]))
@@ -1105,6 +1113,25 @@ func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
 		// The Shortcuts app stores nothing when a comparison was left without a value, which means an empty one.
 		code.WriteString("\"\"")
 	}
+}
+
+// decompConditionNumber writes a number a condition compares against. Shortcuts stores a typed number as text, and it can
+// have a decimal part ("0.1") or use a comma ("0,1").
+func decompConditionNumber(stored any) string {
+	var text, isText = stored.(string)
+	if !isText {
+		return decompValue(stored)
+	}
+
+	var number = strings.Replace(text, ",", ".", 1)
+	if whole, err := strconv.Atoi(number); err == nil {
+		return decompValue(whole)
+	}
+	if decimal, err := strconv.ParseFloat(number, 64); err == nil {
+		return decompValue(decimal)
+	}
+
+	return decompValue(text)
 }
 
 // decompLinkEnumeration turns the number Shortcuts stores for an action's fixed choice back into its name.
@@ -1427,8 +1454,16 @@ func decompValueObject(value map[string]interface{}) string {
 		}
 
 		return fmt.Sprintf("Ask: \"%s\"", value["Prompt"])
-	case globals[ShortcutInput].variableType:
-		return ShortcutInput
+	default:
+		// Current Date, Clipboard, Device Details and Shortcut Input have a type of their own and no name.
+		if extras, _ := value["Aggrandizements"].([]interface{}); len(extras) > 0 {
+			break
+		}
+		for name, global := range globals {
+			if value["Type"] == global.variableType {
+				return name
+			}
+		}
 	}
 
 	return decompObjectValue(value)

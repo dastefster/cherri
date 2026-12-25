@@ -340,9 +340,9 @@ func collectVariableValue(constant bool, valueType *tokenType, value *any) {
 	}
 
 	var aheadOfValue = lookAheadUntil('\n')
-	if strings.Contains(aheadOfValue, "//") || strings.Contains(aheadOfValue, "/*") {
-		return
-	}
+	// Only what comes before a comment on the same line is part of the value.
+	aheadOfValue, _, _ = strings.Cut(aheadOfValue, "//")
+	aheadOfValue, _, _ = strings.Cut(aheadOfValue, "/*")
 	if containsExpressionTokens(aheadOfValue) {
 		collectExpression(valueType, value)
 		return
@@ -358,15 +358,16 @@ func collectExpression(valueType *tokenType, value *any) {
 	}
 	if *valueType == Variable {
 		var valueRef = *value
-		*value = fmt.Sprintf("{%s}", valueRef.(varValue).value)
+		*value = fmt.Sprintf("{%s}", makeVariableReferenceString(valueRef.(varValue)))
 	} else {
-		*value = fmt.Sprintf("%v", *value)
+		*value = plainNumber(*value)
 	}
 	*valueType = Expression
 
-	for char != -1 && char != '\n' {
+	for char != -1 && char != '\n' && !(char == '/' && (next(1) == '/' || next(1) == '*')) {
 		collectExpressionValue(value)
 	}
+	*value = strings.TrimSpace(fmt.Sprintf("%s", *value))
 }
 
 func collectExpressionValue(value *any) {
@@ -396,7 +397,7 @@ func collectExpressionValue(value *any) {
 		var intValue any
 		collectIntegerValue(&intValueType, &intValue)
 
-		*value = fmt.Sprintf("%s%v", *value, intValue)
+		*value = fmt.Sprintf("%s%s", *value, plainNumber(intValue))
 		return
 	}
 
@@ -417,7 +418,7 @@ func collectExpressionValue(value *any) {
 	if !isVariable {
 		parserError("A calculation can only use numbers and variables")
 	}
-	*value = fmt.Sprintf("%s{%s}", *value, reference.value)
+	*value = fmt.Sprintf("%s{%s}", *value, makeVariableReferenceString(reference))
 }
 
 func collectValue(valueType *tokenType, value *any, until rune) {
@@ -667,7 +668,9 @@ func collectReference(valueType *tokenType, value *any, until *rune, variable bo
 	}
 	if char == '.' {
 		advance()
-		coerce = collectUntil(*until)
+		// A content item type is one word. Reading up to the next space or the end of the line took in the rest of a
+		// calculation, or the lines after it, and dropped them.
+		coerce = collectIdentifier()
 	}
 
 	isInputVariable(reference)
@@ -1632,6 +1635,15 @@ func collectInteger() string {
 	}
 
 	return collection.String()
+}
+
+// plainNumber writes a number the way a person would. Go turns large decimals into 1e+06.
+func plainNumber(value any) string {
+	if number, isFloat := value.(float64); isFloat {
+		return strconv.FormatFloat(number, 'f', -1, 64)
+	}
+
+	return fmt.Sprintf("%v", value)
 }
 
 func collectIntegerValue(valueType *tokenType, value *any) {

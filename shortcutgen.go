@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -179,7 +180,25 @@ func makeVariableAction(t *token) {
 
 func makeVariableInput(t *token, params map[string]any) {
 	var outputName = makeOutputName(t)
-	var appendsToList = t.typeof == AddTo && variables[t.ident].valueType == Arr
+	var targetsList = variables[t.ident].valueType == Arr
+	var appendsToList = t.typeof == AddTo && targetsList
+	if t.typeof != Variable {
+		switch {
+		case targetsList && !appendsToList:
+			exit(fmt.Sprintf("Only += works with a list, not %s", t.typeof))
+		case t.valueType == Arr && !targetsList:
+			exit(fmt.Sprintf("A list can only be added to another list. Declare it with @%s: array", t.ident))
+		case appendsToList && t.valueType == Quantity:
+			exit("A qty value can't be added to a list")
+		}
+	}
+	if appendsToList && t.valueType == Arr {
+		if outputName, listUUID := makeListAction(t); listUUID != "" {
+			params["WFInput"] = inputValue(outputName, listUUID)
+			params["WFSerializationType"] = "WFTextTokenAttachment"
+		}
+		return
+	}
 	var modifies = t.typeof != Variable && !appendsToList && t.valueType != Arr
 	if modifies {
 		// The result is a new output. Reusing the right side's name gave two actions the same UUID.
@@ -281,8 +300,9 @@ func makeBoolValue(reference *WFActionReference, value *any) {
 func makeExpressionValue(reference *WFActionReference, value *any) {
 	var expression = fmt.Sprintf("%s", *value)
 	var expressionParts = strings.Split(expression, " ")
-	if len(expressionParts) == 3 && containsTokens(&expression, Plus, Minus, Multiply, Divide) {
-		makeMathValue(reference, expression, expressionParts)
+	if len(expressionParts) == 3 && slices.Contains([]string{"+", "-", "*", "/"}, expressionParts[1]) &&
+		singleOperand(expressionParts[0]) && singleOperand(expressionParts[2]) {
+		makeMathValue(reference, expressionParts)
 		return
 	}
 
@@ -291,16 +311,19 @@ func makeExpressionValue(reference *WFActionReference, value *any) {
 	}, reference))
 }
 
-func makeMathValue(reference *WFActionReference, expression string, expressionParts []string) {
-	var operandOne string
-	var operandTwo string
+// singleOperand reports whether one side of a calculation is just a number or a variable, which is all that the
+// Calculate action takes. Anything more, like `(1` or `2*3`, needs Calculate Expression.
+func singleOperand(operand string) bool {
+	if strings.HasPrefix(operand, "{") {
+		return strings.Index(operand, "}") == len(operand)-1
+	}
+	var _, err = strconv.ParseFloat(operand, 64)
 
+	return err == nil
+}
+
+func makeMathValue(reference *WFActionReference, expressionParts []string) {
 	var operation = expressionParts[1]
-	expressionParts = strings.Split(expression, operation)
-
-	operandOne = strings.Trim(expressionParts[0], " ")
-	operandTwo = strings.Trim(expressionParts[1], " ")
-
 	switch operation {
 	case "*":
 		operation = "×"
@@ -310,8 +333,8 @@ func makeMathValue(reference *WFActionReference, expression string, expressionPa
 
 	addStdAction("math", attachReferenceToParams(map[string]any{
 		"WFMathOperation": operation,
-		"WFInput":         attachmentValues(operandOne),
-		"WFMathOperand":   attachmentValues(operandTwo),
+		"WFInput":         attachmentValues(expressionParts[0]),
+		"WFMathOperand":   attachmentValues(expressionParts[2]),
 	}, reference))
 
 	return
@@ -358,6 +381,7 @@ func isTextValue(valueType tokenType, value any, depth int) bool {
 // makeOperandAction writes the action that works out the right side of `+=` and friends when it is a call or a
 // calculation, and returns the name its output can be referred to by.
 func makeOperandAction(token *token) string {
+	// Known by its output, the way a constant is. As a plain variable name it would point at nothing.
 	var name = token.ident + "_operand"
 	for validReference(name) {
 		name += "_"
@@ -365,6 +389,7 @@ func makeOperandAction(token *token) string {
 	var operandUUID = createUUIDReference(name)
 	var reference = WFActionReference{CustomOutputName: name, UUID: operandUUID}
 	makeVariableValue(&reference, token.valueType, &token.value)
+	variables[name] = varValue{variableType: "Variable", valueType: token.valueType, value: token.value, constant: true}
 	return name
 }
 
@@ -382,7 +407,7 @@ func variableValueModifier(token *token, reference *WFActionReference) {
 			// Written as typed: a literal that happens to match a variable's name is still just that text.
 			suffix = token.value.(string)
 		case Integer, Float:
-			suffix = fmt.Sprintf("%v", token.value)
+			suffix = plainNumber(token.value)
 		case Variable:
 			suffix = fmt.Sprintf("{%s}", makeVariableReferenceString(token.value.(varValue)))
 		case Action, Expression:
@@ -977,6 +1002,16 @@ func makeArrayVariable(t *token) {
 		return
 	}
 
+	var outputName, listUUID = makeListAction(t)
+	addStdAction("setvariable", map[string]any{
+		"WFInput":             inputValue(outputName, listUUID),
+		"WFVariableName":      t.ident,
+		"WFSerializationType": "WFTextTokenAttachment",
+	})
+}
+
+// makeListAction writes the List action for an array literal and returns the name and UUID of its output.
+func makeListAction(t *token) (outputName string, listUUID string) {
 	var listArgs []actionArgument
 	for _, value := range t.value.([]interface{}) {
 		if value == nil {
@@ -999,8 +1034,8 @@ func makeArrayVariable(t *token) {
 		listArgs = append(listArgs, actionArgument{valueType: itemType, value: value})
 	}
 
-	var outputName = checkDuplicateOutputName("List")
-	var listUUID = createUUID(&outputName)
+	outputName = checkDuplicateOutputName("List")
+	listUUID = createUUID(&outputName)
 	uuids[outputName] = listUUID
 
 	var listParams = actions["list"].makeParams(listArgs)
@@ -1008,11 +1043,7 @@ func makeArrayVariable(t *token) {
 	listParams["UUID"] = listUUID
 	addStdAction("list", listParams)
 
-	addStdAction("setvariable", map[string]any{
-		"WFInput":             inputValue(outputName, listUUID),
-		"WFVariableName":      t.ident,
-		"WFSerializationType": "WFTextTokenAttachment",
-	})
+	return
 }
 
 // addConditionParams writes the comparisons of an if or else if statement. Otherwise If is stored as the middle part of an If
