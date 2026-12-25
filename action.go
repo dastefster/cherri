@@ -108,7 +108,7 @@ type actionDefinition struct {
 }
 
 var enumerations = map[string][]string{
-	"measurementUnitType":           {"Acceleration", "Angle", "Area", "Concentration Mass", "Dispersion", "Duration", "Electric Charge", "Electric Current", "Electric Potential Difference", "V Electric Resistance", "Energy", "Frequency", "Fuel Efficiency", "Illuminance", "Information Storage", "Length", "Mass", "Power", "Pressure", "Speed", "Temperature", "Volume"},
+	"measurementUnitType":           {"Acceleration", "Angle", "Area", "Concentration Mass", "Dispersion", "Duration", "Electric Charge", "Electric Current", "Electric Potential Difference", "Electric Resistance", "Energy", "Frequency", "Fuel Efficiency", "Illuminance", "Information Storage", "Length", "Mass", "Power", "Pressure", "Speed", "Temperature", "Volume"},
 	"inputType":                     {"Text", "Number", "URL", "Date", "Time", "Date and Time"},
 	"appSplitRatio":                 {"half", "thirdByTwo"},
 	"sortOrder":                     {"asc", "desc"},
@@ -141,7 +141,7 @@ var enumerations = map[string][]string{
 	"fileOrderBy":                   {"Smallest First", "Biggest First", "Latest First", "Oldest First", "A to Z", "Z to A"},
 	"imagePlaygroundStyle":          {"any", "animation", "genmoji", "illustration", "sketch", "chatgpt"},
 	"saveToPlaygroundBehavior":      {"always", "askWhenRun", "never"},
-	"focusModes":                    {"Do Not Disturb", "Personal", "Work", "Sleep", "Driving"},
+	"focusModes":                    {"Do Not Disturb", "Personal", "Work", "Sleep", "Driving", "Study"},
 	"focusUntil":                    {"Turned Off", "Time", "I Leave", "Event Ends"},
 }
 

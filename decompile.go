@@ -61,6 +61,7 @@ func decompile(b []byte) {
 
 	defineName()
 	decompileIcon()
+	decompileTriggers()
 
 	decompileActions()
 
@@ -117,7 +118,11 @@ func mapVariables() {
 		currentAction.identifier = action.WFWorkflowActionIdentifier
 		var params = action.WFWorkflowActionParameters
 		if action.WFWorkflowActionIdentifier == SetVariableIdentifier || action.WFWorkflowActionIdentifier == AppendVariableIdentifier {
-			var varName = params["WFVariableName"].(string)
+			var varName, hasVarName = params["WFVariableName"].(string)
+			// A variable action with no name has nothing to map, and Shortcuts treats it as a no-op.
+			if !hasVarName {
+				continue
+			}
 			sanitizeIdentifier(&varName)
 			if _, found := variables[varName]; !found {
 				variables[varName] = varValue{}
@@ -509,7 +514,8 @@ func makeConstantLiteral(action *ShortcutAction) {
 }
 
 func decompComment(action *ShortcutAction) {
-	var commentText = action.WFWorkflowActionParameters["WFCommentActionText"].(string)
+	// A Comment action left empty has no text key at all, so a missing key must read as empty text, not panic.
+	commentText, _ := action.WFWorkflowActionParameters["WFCommentActionText"].(string)
 	if args.Using("comments") {
 		// A '//' comment is code-only and never reaches the compiled Shortcut, so the comment action has to be written as
 		// comment() to survive a round trip. Quotes need escaping inside a raw string, and line breaks are kept as they are.
@@ -599,6 +605,10 @@ func decompTextContents(value any) string {
 
 func decompNumberValue(action *ShortcutAction) (nonLiteral bool) {
 	var value = action.WFWorkflowActionParameters["WFNumberActionNumber"]
+	// A Number action nobody typed anything into has no value key at all, which reads the same as an empty one.
+	if value == nil {
+		value = ""
+	}
 	if reflect.TypeOf(value).Kind() == reflect.Map {
 		var mapValue = value.(map[string]interface{})
 		var Value = mapValue["Value"].(map[string]interface{})
@@ -669,7 +679,10 @@ func decompExpression(action *ShortcutAction) {
 	if s, ok := raw.(string); ok {
 		expression = s
 	} else {
-		expression = strings.Trim(decompValue(raw.(map[string]interface{})["Value"]), "\"")
+		// An expression box left empty has no Input key, so only a real value object has anything to read.
+		if wrapped, isMap := raw.(map[string]interface{}); isMap {
+			expression = strings.Trim(decompValue(wrapped["Value"]), "\"")
+		}
 	}
 	var varRegex = regexp.MustCompile(`{(.*?)}`)
 	currentVariableValue = varRegex.ReplaceAllString(expression, "$1")
@@ -678,7 +691,10 @@ func decompExpression(action *ShortcutAction) {
 }
 
 func decompVariable(action *ShortcutAction) {
-	var variableName = action.WFWorkflowActionParameters["WFVariableName"].(string)
+	var variableName, hasVariableName = action.WFWorkflowActionParameters["WFVariableName"].(string)
+	if !hasVariableName {
+		return
+	}
 	sanitizeIdentifier(&variableName)
 	newCodeLine(fmt.Sprintf("@%s", variableName))
 
@@ -911,7 +927,15 @@ func matchConditionOperator(number int) tokenType {
 }
 
 func decompCondition(condition map[string]interface{}, action *ShortcutAction) {
-	var conditionInt = condition["WFCondition"].(uint64)
+	var conditionInt, hasCondition = condition["WFCondition"].(uint64)
+	if !hasCondition {
+		// Cherri used to leave the key out of compound conditions for "is less than" (code 0), so a row that has
+		// something to compare against reads as that. A row with nothing in it really has no comparison.
+		if condition["WFNumberValue"] == nil && condition["WFConditionalActionString"] == nil {
+			decompError("Condition has no comparison chosen", action)
+		}
+		conditionInt = uint64(conditions[LessThan])
+	}
 	var conditionalOperator = matchConditionOperator(int(conditionInt))
 	if conditionalOperator == "" {
 		decompError(fmt.Sprintf("Invalid conditional %v", conditionInt), action)
@@ -1676,6 +1700,15 @@ func matchAction(action *ShortcutAction) (name string, definition actionDefiniti
 		var lookup = identifier
 		if def.overrideIdentifier != "" {
 			lookup = def.overrideIdentifier
+		}
+		if strings.ToLower(lookup) == "dnd.set" {
+			var focusName = focusActionName(action.WFWorkflowActionParameters)
+			if focusName == "" {
+				return "", actionDefinition{}
+			}
+			if focusAction, loaded := actions[focusName]; loaded {
+				return focusName, *focusAction
+			}
 		}
 		if splitActions, found := identifierMap[strings.ToLower(lookup)]; found {
 			matchSplitAction(&splitActions, action.WFWorkflowActionParameters, &name, &definition)

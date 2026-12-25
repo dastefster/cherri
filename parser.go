@@ -72,6 +72,9 @@ func initParse() {
 	questions = make(map[string]*question)
 	controlFlowGroups = make(map[int]controlFlowGroup)
 	definitions = make(map[string]any)
+	// Triggers are collected as the code is parsed, so a long-lived process (an app compiling many times) would
+	// otherwise keep every earlier compile's triggers and write them into the next shortcut.
+	automationTriggers = []AutomationTrigger{}
 	originalContents = contents
 	chars = []rune(contents)
 	lines = strings.Split(contents, "\n")
