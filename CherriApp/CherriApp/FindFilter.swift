@@ -1,6 +1,6 @@
 // ===================================
 // Find Filter
-// v0.0.1 BUILD 2026-12-25 09:15
+// v0.0.2 BUILD 2026-12-25 13:10
 // Turns what the Find form collected into one Cherri line: the find or filter call with its sort and limit, then the 'where' clause with one comparison per row. Also says in plain words why a filter can't be added yet.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -254,7 +254,7 @@ nonisolated extension CatalogFind {
     // ===================================
 
     private static func quote(_ text: String) -> String {
-        "\"" + text.replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        "\"" + CatalogParam.escaped(text) + "\""
     }
 
     private static func digits(_ text: String) -> String? {

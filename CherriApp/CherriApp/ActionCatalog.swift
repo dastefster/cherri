@@ -1,6 +1,6 @@
  // ===================================
 // Action Catalog
-// v0.0.14 BUILD 2026-12-25 10:27
+// v0.0.15 BUILD 2026-12-25 13:00
 // Loads the list of every Cherri action from the embedded compiler, gives each a readable name, and turns an action into starter code to insert.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -178,6 +178,9 @@ extension CatalogAction {
 
 extension CatalogParam {
     var placeholder: String {
+        if qty == true {
+            return "qty(1, \"\(values?.first ?? "min")\")"
+        }
         if let first = values?.first {
             return "\"\(first)\""
         }

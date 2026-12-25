@@ -1,6 +1,6 @@
 // ===================================
 // Picker Form Tests
-// v0.0.5 BUILD 2026-12-25 11:57
+// v0.0.6 BUILD 2026-12-25 13:09
 // Compiles everything the Automations and Find forms can write, one menu choice at a time, and every pick from a variable menu, so no choice in the app can end in a compiler error.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -408,9 +408,71 @@ struct PickerFormTests {
 
         #expect(failures.isEmpty, "\(failures.count) of \(tried) picks don't compile:\n\(failures.prefix(12).joined(separator: "\n"))")
         #expect(tried > 3000)
-        // These don't compile from the form with plain text either, so the menu isn't the problem. Take each one off when it's fixed. The two measurement fields only need a real unit.
-        #expect(skipped == ["getPDFText.headerText", "getPDFText.footerText", "makeQRCode.input", "makeSizedDiskImage.name", "makeSizedDiskImage.contents", "openCustomXCallbackURL.errorKey", "openCustomXCallbackURL.successURL", "measurement.magnitude", "convertMeasurement.measurement"], "\(skipped.sorted())")
+        // These two only need a real unit.
+        #expect(skipped == ["measurement.magnitude", "convertMeasurement.measurement"], "\(skipped.sorted())")
         print("[forms] compiled \(tried) variable picks")
+    }
+
+    // ===================================
+    // AMOUNTS AND EMPTY FIELDS
+    // ===================================
+
+    // The form used to write the unit alone, like startTimer("min"), and that never compiled.
+    @Test func everyAmountCompilesWithEveryUnit() {
+        var tried = 0
+        var failures: [String] = []
+
+        for action in Self.catalog.actions where !action.isRetired {
+            for param in action.params where param.qty == true {
+                for unit in param.values ?? [] {
+                    for amount in ["5", "@count"] {
+                        var form = [param.name: QuantityField.written(amount: amount, unit: unit)]
+                        for other in action.params where other.name != param.name && !other.isOptional {
+                            form[other.name] = other.values?.first ?? (other.type == "variable" ? "@count" : "a")
+                        }
+                        let line = action.call(with: form).text
+                        tried += 1
+                        if let error = Self.compileError("@count = 5\n\(line)\n") {
+                            failures.append("\(line) | \(error.prefix(150))")
+                        }
+                    }
+                }
+            }
+        }
+
+        #expect(failures.isEmpty, "\(failures.count) of \(tried):\n\(failures.prefix(8).joined(separator: "\n"))")
+        #expect(tried > 40)
+    }
+
+    // A backslash at the end used to swallow the closing quote.
+    @Test func typedBackslashesStayText() throws {
+        #expect(CatalogParam.escaped(#"C:\Docs\"#) == #"C:\\Docs\\"#)
+        #expect(CatalogParam.escaped(#"one\ntwo"#) == #"one\ntwo"#)
+        #expect(CatalogParam.escaped(#"say "hi""#) == #"say \"hi\""#)
+
+        let show = try #require(Self.catalog.actions.first { $0.name == "show" })
+        for text in [#"ends in \"#, #"\"quoted\""#, "smile :}", "{"] {
+            let field = try #require(show.params.first).name
+            #expect(Self.compileError(show.call(with: [field: text]).text + "\n") == nil, "\(show.call(with: [field: text]).text)")
+        }
+    }
+
+    @Test func anAmountIsReadBackIntoItsField() throws {
+        #expect(QuantityField.written(amount: " 2,5 ", unit: "hr") == "qty(2.5, \"hr\")")
+        #expect(QuantityField.written(amount: "", unit: "hr").isEmpty)
+        let saved = try #require(QuantityField.read("qty(@count, \"min\")"))
+        #expect(saved.amount == "@count" && saved.unit == "min")
+        #expect(QuantityField.read("min") == nil)
+    }
+
+    @Test func leavingFieldsEmptyStillCompiles() throws {
+        for name in ["startTimer", "seek", "takePhoto", "getDeviceUsage", "hideAllApps", "quitAllApps", "killAllApps"] {
+            let action = try #require(Self.catalog.actions.first { $0.name == name })
+            #expect(Self.compileError("\(action.call(with: [:]).text)\n") == nil, "\(action.call(with: [:]).text)")
+        }
+        let quitAll = try #require(Self.catalog.actions.first { $0.name == "quitAllApps" })
+        #expect(quitAll.call(with: ["except#items": "safari\ncom.example.app"]).text == "quitAllApps(\"safari\", \"com.example.app\")")
+        #expect(quitAll.params.first?.app == true)
     }
 
     @Test func onlyVariablesThatFitAreOffered() throws {

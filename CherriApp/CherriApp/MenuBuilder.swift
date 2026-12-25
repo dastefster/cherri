@@ -1,6 +1,6 @@
 // ===================================
 // Menu Builder
-// v0.0.2 BUILD 2026-12-25 10:42
+// v0.0.3 BUILD 2026-12-25 13:10
 // The Choose from Menu form and the Cherri it writes: a prompt, then one row per menu item. In Cherri a menu is a block (menu "Pick one" { item "One": ... }), so the whole block is written with the cursor inside the first item. The other items start empty, ready to be filled the same way.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -49,7 +49,7 @@ extension CatalogAction {
 
     // Only quotes need escaping. Braces stay as typed, so an item can be named with a variable, like {@name}.
     private static func menuEscaped(_ text: String) -> String {
-        text.replacingOccurrences(of: "\"", with: "\\\"")
+        CatalogParam.escaped(text)
     }
 }
 

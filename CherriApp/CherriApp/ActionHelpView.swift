@@ -1,6 +1,6 @@
 // ===================================
 // Action Help
-// v0.0.10 BUILD 2026-12-25 10:14
+// v0.0.11 BUILD 2026-12-25 13:00
 // Help sheet for one action: how to call it, what each parameter expects, defaults, and allowed values. Tapping an allowed value inserts it, quoted, at the editor cursor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -162,12 +162,12 @@ private struct ParamRow: View {
                 .foregroundStyle(Color.helperText)
 
             if let defaultValue = param.defaultValue, !defaultValue.isEmpty {
-                Text("Default: \(param.values?.isEmpty == false ? Self.quoted(defaultValue) : defaultValue)")
+                Text("Default: \(param.values?.isEmpty == false && param.qty != true ? Self.quoted(defaultValue) : defaultValue)")
                     .font(.footnote)
             }
 
             if let values = param.values, !values.isEmpty {
-                DisclosureGroup("\(values.count) allowed values") {
+                DisclosureGroup(param.qty == true ? "\(values.count) units" : "\(values.count) allowed values") {
                     ForEach(values, id: \.self) { value in
                         Button {
                             onInsertValue(Self.quoted(value))
@@ -196,15 +196,12 @@ private struct ParamRow: View {
 
     // A list of choices is clearer as a count than as the compiler's internal name for the list.
     private var typeLine: String {
-        var parts = [param.values?.isEmpty == false ? "one of \(param.values?.count ?? 0) options" : param.type]
+        var parts = [param.qty == true ? "amount and unit, like \(param.placeholder)" : param.values?.isEmpty == false ? "one of \(param.values?.count ?? 0) options" : param.type]
         if param.literal == true {
             parts.append("type it directly, not a variable")
         }
         if param.repeats == true {
             parts.append("can be repeated")
-        }
-        if param.qty == true {
-            parts.append("takes a quantity")
         }
 
         return parts.joined(separator: " · ")

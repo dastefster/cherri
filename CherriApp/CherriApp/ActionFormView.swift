@@ -1,6 +1,6 @@
 // ===================================
 // Action Form
-// v0.0.27 BUILD 2026-12-25 10:42
+// v0.0.28 BUILD 2026-12-25 13:00
 // Fill-in form for one action: a field per parameter in plain words, a live preview of the Cherri call, and an Insert button that writes the call with nil in any skipped slot. A list slot, or any slot that can be repeated (List, Email Address, URL, ...), takes its items in rows like the Shortcuts app's List action. Any field that can hold a variable has a menu of the ones in the code. An action that returns something can be given a name, so later actions can use that result.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -383,6 +383,10 @@ private struct ParamField: View {
     private var control: some View {
         if let valueKind {
             valueControl(valueKind)
+        } else if param.qty == true {
+            QuantityField(units: param.values ?? [], unsetLabel: unsetLabel, value: $value, variables: variables)
+        } else if let repeatItems, let apps {
+            ChosenAppsRows(apps: apps, text: repeatItems)
         } else if let repeatItems {
             ItemRowsEditor(text: repeatItems, variables: variableStyle == nil ? nil : variables, wholeValue: variableStyle == .bare)
         } else if let listEntry {
@@ -603,6 +607,8 @@ private struct ParamField: View {
             return "{}"
         case "array":
             return "[]"
+        case "color":
+            return "color(1.0, 0.0, 0.0, 1.0)"
         case "number", "float":
             return "Number"
         default:
@@ -615,12 +621,70 @@ private struct ParamField: View {
     }
 
     private var usesCode: Bool {
-        ["variable", "dictionary", "array", "rawtext"].contains(param.type) || ["number", "variable"].contains(valueKind?.wrappedValue ?? "")
+        ["variable", "dictionary", "array", "rawtext", "color"].contains(param.type) || ["number", "variable"].contains(valueKind?.wrappedValue ?? "")
     }
 
     // A single-line field flattens pasted newlines into spaces, which turns a whole script into one // comment.
     private var isMultiline: Bool {
         param.type == "rawtext"
+    }
+}
+
+// ===================================
+// QUANTITY FIELD
+// ===================================
+
+// An amount and its unit, like 5 min. It used to be a menu of units alone, which wrote "min" where the compiler wants qty(5, "min").
+struct QuantityField: View {
+    let units: [String]
+    let unsetLabel: String
+    @Binding var value: String
+    let variables: [String]
+
+    @State private var amount: String
+    @State private var unit: String
+
+    init(units: [String], unsetLabel: String, value: Binding<String>, variables: [String]) {
+        self.units = units
+        self.unsetLabel = unsetLabel
+        _value = value
+        self.variables = variables
+        let saved = Self.read(value.wrappedValue)
+        _amount = State(initialValue: saved?.amount ?? "")
+        _unit = State(initialValue: saved?.unit ?? units.first ?? "")
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("Amount", text: $amount, prompt: Text(unsetLabel))
+                .keyboardType(.numbersAndPunctuation)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+            Picker("Unit", selection: $unit) {
+                ForEach(units, id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+
+            if !variables.isEmpty {
+                VariableMenu(variables: variables, builtIns: []) { amount = $0 }
+            }
+        }
+        .onChange(of: [amount, unit]) { _, _ in
+            value = Self.written(amount: amount, unit: unit)
+        }
+    }
+
+    // No amount means the field is empty, whatever the unit says.
+    static func written(amount: String, unit: String) -> String {
+        let amount = amount.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        return amount.isEmpty ? "" : "qty(\(amount), \"\(unit)\")"
+    }
+
+    static func read(_ code: String) -> (amount: String, unit: String)? {
+        guard let match = code.wholeMatch(of: /qty\((.*), "(.*)"\)/) else { return nil }
+        return (String(match.1), String(match.2))
     }
 }
 
@@ -911,6 +975,8 @@ extension CatalogParam {
     // The variables above the cursor that this field can hold. Anything turns into text, but a number field won't compile with a list in it.
     func fittingVariables(in codeAbove: String, returns: [String: String]) -> [String] {
         let names = EditorVariables.namesInScope(of: codeAbove)
+        // An amount is a number, whatever its unit is called.
+        let type = qty == true ? "number" : type
         guard ["number", "float", "dictionary"].contains(type) else { return names }
 
         return names.filter { name in
@@ -921,6 +987,10 @@ extension CatalogParam {
 
     // How a typed value is written in Cherri: text and options in quotes, numbers, booleans and variables as typed.
     func encoded(_ raw: String) -> String {
+        if qty == true {
+            return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
         if let values, !values.isEmpty {
             return Self.quote(raw)
         }
@@ -970,6 +1040,24 @@ extension CatalogParam {
     }
 
     private static func quote(_ value: String) -> String {
-        "\"" + value.replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        "\"" + escaped(value) + "\""
+    }
+
+    // Text as it goes between double quotes. A backslash is doubled, or one at the end would swallow the closing quote. The ones in \n, \t and \r stay, because typing those is how someone puts a line break or a tab in a one-line field.
+    nonisolated static func escaped(_ value: String) -> String {
+        var written = ""
+        var rest = Substring(value)
+
+        while let character = rest.popFirst() {
+            if character == "\"" {
+                written += "\\\""
+            } else if character == "\\" {
+                written += ["n", "t", "r"].contains(rest.first) ? "\\" : "\\\\"
+            } else {
+                written.append(character)
+            }
+        }
+
+        return written
     }
 }

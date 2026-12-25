@@ -1,6 +1,6 @@
 // ===================================
 // Variable Actions
-// v0.0.6 BUILD 2026-12-25 10:45
+// v0.0.7 BUILD 2026-12-25 13:10
 // Set Variable and Add to Variable for the action picker. In Cherri these are not actions you call but syntax (@name = value and @name += value), so the compiler's catalog does not list them. These hand-made entries sit in their own Variables section, appear in the picker, search and forms like any other action, and write the syntax.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -196,7 +196,7 @@ extension CatalogAction {
             case "number":
                 break
             default:
-                value = "\"" + raw.replacingOccurrences(of: "\"", with: "\\\"") + "\""
+                value = "\"" + CatalogParam.escaped(raw) + "\""
             }
         }
 

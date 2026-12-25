@@ -1,6 +1,6 @@
 // ===================================
 // If Conditions
-// v0.0.2 BUILD 2026-12-16 16:40
+// v0.0.3 BUILD 2026-12-25 13:10
 // The conditions the If form offers and the Cherri it writes for them. Which conditions apply depends on what the variable holds, the same rules the compiler enforces, so the form can leave out the ones that would not compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -167,7 +167,7 @@ extension CatalogAction {
             guard let first = raw.first, first.isLetter || first == "_" else { return raw }
             return takenNames.contains("@" + raw) ? "@" + raw : raw
         default:
-            return "\"" + raw.replacingOccurrences(of: "\"", with: "\\\"") + "\""
+            return "\"" + CatalogParam.escaped(raw) + "\""
         }
     }
 }

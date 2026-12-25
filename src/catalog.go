@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Action Catalog
-// v0.0.7 BUILD 2026-12-25 10:29
+// v0.0.8 BUILD 2026-12-25 13:00
 // Exports every standard Cherri action as JSON so the app can build its action picker and parameter help.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -200,8 +200,31 @@ var actionNotes = map[string]string{
 var macActions = []string{"hideApp", "hideAllApps", "quitApp", "quitAllApps", "killApp", "killAllApps"}
 
 // takesApp reports whether a parameter names an app.
-func takesApp(name string) bool {
-	return strings.HasSuffix(strings.ToLower(name), "appid")
+func takesApp(action string, name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), "appid") || (name == "except" && strings.HasSuffix(action, "AllApps"))
+}
+
+// defaultText is a parameter's default in words, for the form to show.
+func defaultText(param parameterDefinition) string {
+	if param.defaultValue == "\n" {
+		return "new line"
+	}
+
+	var parts, isList = param.defaultValue.([]actionArgument)
+	if !isList {
+		return fmt.Sprintf("%v", param.defaultValue)
+	}
+	if param.validType == Quantity && len(parts) == 2 {
+		return fmt.Sprintf("%v %v", parts[0].value, parts[1].value)
+	}
+	if len(parts) == 4 {
+		if fmt.Sprint(parts[0].value) == "0" {
+			return "black"
+		}
+		return "white"
+	}
+
+	return ""
 }
 
 // ===================================
@@ -248,20 +271,21 @@ func ActionCatalog() (result string, err error) {
 		var params = []catalogParam{}
 		for _, param := range def.parameters {
 			var entry = catalogParam{
-				Name:     param.name,
-				Type:     string(param.validType),
-				Optional: param.optional,
+				Name: param.name,
+				Type: string(param.validType),
+				// A parameter with a default can be left out too, even where its definition doesn't say so.
+				Optional: param.optional || param.defaultValue != nil,
 				Literal:  param.literal,
 				Repeats:  param.infinite,
 				Qty:      param.qty,
-				App:      takesApp(param.name),
+				App:      takesApp(name, param.name),
 			}
 			if param.enum != "" {
 				entry.Type = param.enum
 				entry.Values = offeredValues(param.enum)
 			}
 			if param.defaultValue != nil {
-				entry.Default = fmt.Sprintf("%v", param.defaultValue)
+				entry.Default = defaultText(param)
 			}
 			params = append(params, entry)
 		}
