@@ -1,6 +1,6 @@
 // ===================================
 // What's New Screen
-// v0.0.3 BUILD 2026-12-15 23:35
+// v0.0.4 BUILD 2026-12-25 00:50
 // The release notes screen: the app icon on top, then one section per version, newest first, each line a colored icon tile with a title and a short description (the same tiles as Settings, just bigger), and a small thank-you line at the very end. Pushed from Settings, About, and also shown once as a sheet with a Continue button after an update (see WhatsNewReleases for the data and the rule).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -76,7 +76,7 @@ struct WhatsNewView: View {
     private func row(_ item: WhatsNewItem) -> some View {
         HStack(alignment: .top, spacing: 16) {
             Image(systemName: item.symbol)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 22, weight: item.weight))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
                 .background(item.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

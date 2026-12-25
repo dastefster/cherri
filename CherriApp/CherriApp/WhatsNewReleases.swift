@@ -1,6 +1,6 @@
 // ===================================
 // What's New Release Notes
-// v0.0.3 BUILD 2026-12-15 23:45
+// v0.0.4 BUILD 2026-12-25 00:50
 // The release notes shown on the What's New screen, and the rule for when it appears on its own: once, the first time the app opens after an update. To add a release, put one WhatsNewRelease at the top of `releases` (newest first). Nothing else needs to change.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -17,6 +17,8 @@ struct WhatsNewItem: Identifiable {
     let color: Color
     let title: String
     let detail: String
+    // Outline symbols fill in at the heavier default, so they can ask for thinner lines.
+    var weight: Font.Weight = .semibold
 
     var id: String { title }
 }
@@ -68,6 +70,29 @@ enum WhatsNew {
 
     // Newest first. Keep titles short and details to a sentence or two, written for someone who has never read the code.
     static let releases: [WhatsNewRelease] = [
+        WhatsNewRelease(version: "1.1.2", items: [
+            WhatsNewItem(
+                symbol: "moon.fill",
+                color: .purple,
+                title: "Focus",
+                detail: "Set Focus now turns the Focus on. There is also a new Turn Focus Off action, and Study joins the list of Focus modes.",
+                weight: .regular
+            ),
+            WhatsNewItem(
+                symbol: "ellipsis.curlybraces",
+                color: .gray,
+                title: "Otherwise If",
+                detail: "Write it as else if. Importing a shortcut that uses Otherwise If now keeps its condition.",
+                weight: .regular
+            ),
+            WhatsNewItem(
+                symbol: "ladybug.slash",
+                color: .red,
+                title: "Fixes",
+                detail: "Blank actions no longer crash an import, and \"is less than\" now works inside && and || conditions.",
+                weight: .regular
+            )
+        ]),
         WhatsNewRelease(version: "1.1.1", items: [
             WhatsNewItem(
                 symbol: "sparkles",

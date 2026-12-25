@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.9 BUILD 2026-10-25 06:40
+// v0.0.33 BUILD 2026-12-25 00:33
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -8,8 +8,11 @@
 package cherrilib
 
 import (
+	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -99,6 +102,130 @@ func TestNoStateLeakBetweenCompiles(t *testing.T) {
 			if err != nil || !looksLikeShortcut(result) {
 				t.Fatalf("round %d failed: %v", i, err)
 			}
+		}
+	}
+}
+
+func TestMinimumVersionDoesNotLeakBetweenCompiles(t *testing.T) {
+	var line = "alert(\"hi\")\n"
+	var clientVersionOf = func(source string) string {
+		var result, err = Compile(source, "Version")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var text = string(result)
+		var at = strings.Index(text, "<key>WFWorkflowClientVersion</key><string>")
+		if at < 0 {
+			t.Fatal("no client version in the compiled shortcut")
+		}
+		return strings.SplitN(text[at+len("<key>WFWorkflowClientVersion</key><string>"):], "<", 2)[0]
+	}
+
+	var fresh = clientVersionOf(line)
+	if old := clientVersionOf("#define version 16\n" + line); old != "900" {
+		t.Fatalf("expected '#define version 16' to write 900, got %s", old)
+	}
+	if after := clientVersionOf(line); after != fresh {
+		t.Fatalf("the old minimum version leaked into the next compile: %s instead of %s", after, fresh)
+	}
+}
+
+func TestNestedLoopsAreNumberedByDepth(t *testing.T) {
+	var source = "@list = [\"a\", \"b\"]\n" +
+		"repeat i for 2 {\n" +
+		"    for item in @list {\n" +
+		"        repeat j for 2 {\n" +
+		"            show(\"{@i} {@item} {@j}\")\n" +
+		"        }\n" +
+		"    }\n" +
+		"}\n" +
+		"for again in @list {\n" +
+		"    show(\"{@again}\")\n" +
+		"}\n"
+	var result, err = Compile(source, "Nested")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text = string(result)
+	for _, want := range []string{"Repeat Index", "Repeat Item 2", "Repeat Index 3"} {
+		if !strings.Contains(text, "<string>"+want+"</string>") {
+			t.Errorf("expected a reference named %q", want)
+		}
+	}
+	// The loop after the nest is back at the top level, so its item is the plain name again.
+	if strings.Count(text, "<string>Repeat Item</string>") != 1 {
+		t.Errorf("expected the second top-level loop to use the plain 'Repeat Item'")
+	}
+}
+
+func TestDecompileNumberConditionWithADecimal(t *testing.T) {
+	var compiled, err = Compile("@x = 5\nif @x < 5 {\n    alert(\"a\")\n}\n", "Decimal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Shortcuts stores a typed number in a condition as text, and it can have a decimal part.
+	var text = strings.Replace(string(compiled), "<key>WFNumberValue</key><integer>5</integer>", "<key>WFNumberValue</key><string>0.1</string>", 1)
+	if text == string(compiled) {
+		t.Fatal("the compiled shortcut did not have the number condition this test rewrites")
+	}
+
+	var code, decompileErr = Decompile([]byte(text), "Decimal")
+	if decompileErr != nil {
+		t.Fatalf("a decimal number in a condition should decompile: %v", decompileErr)
+	}
+	if !strings.Contains(code, "< 0.1") {
+		t.Errorf("expected the condition to read '< 0.1', got:\n%s", code)
+	}
+}
+
+func TestNumberedLoopNamesSurviveAnImport(t *testing.T) {
+	var source = "@names = [\"a\", \"b\"]\n@tags = [\"x\", \"y\"]\nfor name in @names {\n    for tag in @tags {\n        repeat count for 2 {\n            show(\"{@name} {@tag} {RepeatIndex3}\")\n        }\n    }\n}\n"
+	var compiled, err = Compile(source, "Numbered")
+	if err != nil {
+		t.Fatalf("the default numbered loop names should compile: %v", err)
+	}
+	for _, name := range []string{"Repeat Item 2", "Repeat Index 3"} {
+		if !strings.Contains(string(compiled), name) {
+			t.Errorf("expected the compiled shortcut to refer to %q", name)
+		}
+	}
+
+	var code, decompileErr = Decompile(compiled, "Numbered")
+	if decompileErr != nil {
+		t.Fatalf("decompile failed: %v", decompileErr)
+	}
+	if !strings.Contains(code, "RepeatItem2") || !strings.Contains(code, "RepeatIndex3") {
+		t.Errorf("expected the numbered loop names in the decompiled code, got:\n%s", code)
+	}
+	if strings.Contains(code, "Repeat_") {
+		t.Errorf("a numbered loop name was turned into a user variable:\n%s", code)
+	}
+
+	if _, err := Compile(code, "Numbered"); err != nil {
+		t.Errorf("the decompiled code should compile again: %v\n%s", err, code)
+	}
+}
+
+func TestGenericItemPropertiesKeepTheirType(t *testing.T) {
+	var cases = map[string]string{
+		"Name":               "WFItemName",
+		"File Size":          "WFFileSizeProperty",
+		"File Extension":     "WFFileExtensionProperty",
+		"File Path":          "WFFilePath",
+		"Creation Date":      "WFFileCreationDate",
+		"Last Modified Date": "WFFileModificationDate",
+	}
+	for property, userInfo := range cases {
+		var source = fmt.Sprintf("@entry = getCurrentLocation()\nif @entry['%s'] == \"x\" {\n    show(\"y\")\n}\n", property)
+		var compiled, err = Compile(source, "Property")
+		if err != nil {
+			t.Fatalf("%s: %v", property, err)
+		}
+		// Shortcuts loses the value's type (shows "Anything", with only the has-any-value
+		// comparison) unless the aggrandizement carries the internal key for this property
+		// alongside its display name.
+		if !strings.Contains(string(compiled), userInfo) {
+			t.Errorf("%s: expected the compiled shortcut to carry %q, it only had the display name", property, userInfo)
 		}
 	}
 }
@@ -375,5 +502,154 @@ func TestRawActionAppIntentDescriptorRoundTrip(t *testing.T) {
 	}
 	if strings.Contains(string(again), "WFDictionaryFieldValueItems") || !strings.Contains(string(again), "<key>AppIntentIdentifier</key>") {
 		t.Fatalf("descriptor did not survive the round trip:\n%s", again)
+	}
+}
+
+func TestWholeNumbersForFloatParameters(t *testing.T) {
+	// AI-written code leans on whole numbers for slider-style parameters: mute, full brightness, and so on.
+	for _, source := range []string{
+		"setVolume(0)\n",
+		"setVolume(1)\n",
+		"setBrightness(0)\n",
+		"setVolume(0.5)\n",
+		"const level = 1\nsetVolume(level)\n",
+		"menu \"Mode\" {\nitem \"Sleep\":\n    setVolume(0)\n    setBrightness(0)\n}\n",
+	} {
+		var result, err = Compile(source, "Whole")
+		if err != nil || !looksLikeShortcut(result) {
+			t.Fatalf("%q failed to compile: %v", source, err)
+		}
+
+		// The importer decompiles what the compiler writes, so the round trip has to survive too.
+		var code, decompErr = Decompile(result, "Whole")
+		if decompErr != nil {
+			t.Fatalf("%q failed to decompile: %v", source, decompErr)
+		}
+		if _, recompileErr := Compile(code, "Whole"); recompileErr != nil {
+			t.Fatalf("%q did not recompile after a round trip: %v\n%s", source, recompileErr, code)
+		}
+	}
+}
+
+func TestTriggersDoNotCarryOverBetweenCompiles(t *testing.T) {
+	var count = func(out []byte) int { return strings.Count(string(out), "<key>WFTriggerIdentifier</key>") }
+
+	var first, firstErr = Compile("#trigger screenshot photos\n\nalert(\"one\")\n", "Shortcut")
+	if firstErr != nil || count(first) != 1 {
+		t.Fatalf("first compile: err=%v triggers=%d, want 1", firstErr, count(first))
+	}
+
+	var second, secondErr = Compile("#trigger bluetooth connect\n\nalert(\"two\")\n", "Shortcut")
+	if secondErr != nil || count(second) != 1 || strings.Contains(string(second), "WFScreenshotTrigger") {
+		t.Fatalf("second compile: err=%v triggers=%d, want only the Bluetooth trigger", secondErr, count(second))
+	}
+
+	var third, thirdErr = Compile("#trigger bluetooth connect\n\nalert(\"two\")\n", "Shortcut")
+	if thirdErr != nil || count(third) != 1 {
+		t.Fatalf("same code twice: err=%v triggers=%d, want 1", thirdErr, count(third))
+	}
+
+	var none, noneErr = Compile("alert(\"three\")\n", "Shortcut")
+	if noneErr != nil || count(none) != 0 {
+		t.Fatalf("code with no trigger: err=%v triggers=%d, want 0", noneErr, count(none))
+	}
+}
+
+func mustCompile(t *testing.T, source string) []byte {
+	var out, err = Compile(source, "Shortcut")
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	return out
+}
+
+// ===================================
+// 1.1.2 FIXES
+// ===================================
+
+// actionsPlist wraps actions given as XML in the smallest shortcut Decompile reads.
+func actionsPlist(actions string) []byte {
+	return []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>WFWorkflowActions</key><array>` + actions + `</array></dict></plist>`)
+}
+
+func plistAction(identifier string, params string) string {
+	return "<dict><key>WFWorkflowActionIdentifier</key><string>" + identifier + "</string><key>WFWorkflowActionParameters</key><dict>" + params + "</dict></dict>"
+}
+
+func TestFocusActionsSayOnOrOff(t *testing.T) {
+	var cases = []struct{ source, enabled string }{
+		{"setFocusMode(\"Study\")\n", "1"},
+		{"setFocusMode(\"Work\", \"Time\", \"7 PM\")\n", "1"},
+		{"turnFocusOff(\"Work\")\n", "0"},
+	}
+	for _, c := range cases {
+		var compiled = mustCompile(t, c.source)
+		if !regexp.MustCompile(`<key>Enabled</key>\s*<integer>` + c.enabled + `</integer>`).Match(compiled) {
+			t.Errorf("%q did not write Enabled = %s", c.source, c.enabled)
+		}
+		var decompiled, err = Decompile(compiled, "Shortcut")
+		if err != nil || !strings.Contains(decompiled, strings.TrimSpace(c.source)) {
+			t.Errorf("%q did not survive an import: %v\n%s", c.source, err, decompiled)
+		}
+	}
+	if !strings.Contains(string(mustCompile(t, "setFocusMode(\"Study\")\n")), "com.apple.donotdisturb.mode.graduationcapfill") {
+		t.Error("Study focus identifier is missing")
+	}
+}
+
+func TestLessThanInsideACompoundCondition(t *testing.T) {
+	var compiled = mustCompile(t, "@x = 5\nif @x < 10 && @x > 3 {\n\talert(\"in range\")\n}\n")
+	if !regexp.MustCompile(`<key>WFCondition</key>\s*<integer>0</integer>`).Match(compiled) {
+		t.Fatal("'is less than' was left out of the compound condition")
+	}
+	var decompiled, err = Decompile(compiled, "Shortcut")
+	if err != nil || !strings.Contains(decompiled, "< 10") {
+		t.Fatalf("import: %v\n%s", err, decompiled)
+	}
+}
+
+func TestOtherwiseIfSurvivesAnImport(t *testing.T) {
+	var compiled = mustCompile(t, "@x = 5\nif @x > 10 {\n\talert(\"a\")\n} else if @x > 3 {\n\talert(\"b\")\n} else {\n\talert(\"c\")\n}\n")
+	var decompiled, err = Decompile(compiled, "Shortcut")
+	if err != nil || !strings.Contains(decompiled, "else if") || !strings.Contains(decompiled, "> 3") {
+		t.Fatalf("import lost the Otherwise If: %v\n%s", err, decompiled)
+	}
+}
+
+func TestImportHandlesBlankActions(t *testing.T) {
+	for _, identifier := range []string{"comment", "number", "calculateexpression", "getvariable", "setvariable", "url", "runworkflow"} {
+		t.Run(identifier, func(t *testing.T) {
+			if _, err := Decompile(actionsPlist(plistAction("is.workflow.actions."+identifier, "")), "Shortcut"); err != nil {
+				t.Errorf("blank %s: %v", identifier, err)
+			}
+		})
+	}
+}
+
+func TestImportReadsAPickedContact(t *testing.T) {
+	var card = base64.StdEncoding.EncodeToString([]byte("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Test\r\nEMAIL;type=HOME:first@example.com\r\nEMAIL;type=WORK:second@example.com\r\nTEL;type=CELL:+1 555 555 0100\r\nEND:VCARD\r\n"))
+	var picked = func(key string, property, index int) string {
+		return fmt.Sprintf("<key>%s</key><dict><key>Value</key><dict><key>WFContactFieldValues</key><array><dict><key>WFContactData</key><data>%s</data><key>WFContactMultivalue</key><integer>%d</integer><key>WFContactProperty</key><integer>%d</integer></dict></array></dict><key>WFSerializationType</key><string>WFContactFieldValue</string></dict>", key, card, index, property)
+	}
+	var decompiled, err = Decompile(actionsPlist(
+		plistAction("is.workflow.actions.email", picked("WFEmailAddress", 4, 1))+
+			plistAction("is.workflow.actions.phonenumber", picked("WFPhoneNumber", 3, 0))), "Shortcut")
+	if err != nil {
+		t.Fatalf("decompile: %v", err)
+	}
+	for _, want := range []string{"\"second@example.com\"", "\"+1 555 555 0100\""} {
+		if !strings.Contains(decompiled, want) {
+			t.Errorf("import is missing %s:\n%s", want, decompiled)
+		}
+	}
+}
+
+func TestBundleIDsAndTheShortcutsAppName(t *testing.T) {
+	for source, want := range map[string]string{"openApp(\"md.obsidian\")\n": "md.obsidian", "openApp(\"shortcuts\")\n": "com.apple.shortcuts"} {
+		if !strings.Contains(string(mustCompile(t, source)), "<string>"+want+"</string>") {
+			t.Errorf("%q did not write %s", source, want)
+		}
 	}
 }
