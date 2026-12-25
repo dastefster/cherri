@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.42 BUILD 2026-12-25 05:28
+// v0.0.43 BUILD 2026-12-25 05:47
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -1316,6 +1316,42 @@ func checkFilterIsKept(t *testing.T, identifier string, bounded string) {
 	for _, stored := range []string{"<date>2026-01-05T05:00:00Z</date>", "<string>WFContentPredicateTableTemplate</string>", "<integer>2</integer>"} {
 		if !strings.Contains(again, stored) {
 			t.Errorf("recompiled filter is missing %s", stored)
+		}
+	}
+}
+
+// ===================================
+// LOOPS THROUGH IMPORT AND BACK
+// ===================================
+
+// importAgain compiles source and reads the result back as code.
+func importAgain(t *testing.T, source string) string {
+	t.Helper()
+	var compiled, err = Compile(source, "Loop")
+	if err != nil {
+		t.Fatalf("compile: %v\n%s", err, source)
+	}
+	var code, importErr = Decompile(compiled, "Loop")
+	if importErr != nil {
+		t.Fatalf("import: %v", importErr)
+	}
+	return code
+}
+
+// A loop used to gain a `_` variable and a nothing() each time it went out and came back, and the second import did not compile.
+func TestLoopsSurviveRepeatedImports(t *testing.T) {
+	var sources = map[string]string{
+		"written here": "@list = \"a\"\nfor _ in @list {\n\trepeat _ for 2 {\n\t\talert(\"in\")\n\t}\n}\nfor found in @list {\n\talert(\"{found}\")\n}\nalert(\"after\")\n",
+		// The dictionary read comes first on purpose: it used to leave the importer's position one action behind.
+		"made by an earlier compiler": "@dict = {\"key\": \"v\"}\n@val = @dict['key']\nfor _ in @val {\n\t@_ = RepeatItem\n\t@found = RepeatItem\n}\nrepeat _ for 2 {\n\t@_ = RepeatIndex\n}\nnothing()\nnothing()\nalert(\"after\")\n",
+	}
+	for name, source := range sources {
+		var first = importAgain(t, source)
+		if strings.Contains(first, "@_") || strings.Contains(first, "nothing()") {
+			t.Errorf("%s: the import still carries a loop leftover:\n%s", name, first)
+		}
+		if second := importAgain(t, first); second != first {
+			t.Errorf("%s: the second import differs:\n%s\n---\n%s", name, first, second)
 		}
 	}
 }
