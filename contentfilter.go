@@ -39,6 +39,9 @@ const (
 	filterDate
 	filterTimestamp
 	filterSize
+	filterRequiredDate
+	filterDuration
+	filterNumber
 )
 
 type filterField struct {
@@ -79,8 +82,14 @@ type contentFilterSpec struct {
 	sortNames map[string]string
 	// choiceDefaults are built-in choices Shortcuts stores in lowercase, by property.
 	choiceDefaults map[string][]string
+	// choices are the only values a property has, by property.
+	choices map[string][]string
 	// clockUnits adds seconds, minutes and hours to the units of a period.
 	clockUnits bool
+	// required is the property whose row can't be removed. It applies to every result, even when the other rows match any.
+	required string
+	// defaultWhere is what Shortcuts uses, but doesn't store, when the filter was never touched.
+	defaultWhere string
 }
 
 var textFields = []string{
@@ -119,6 +128,40 @@ var contentFilterSpecs = map[string]*contentFilterSpec{
 		sortNames:  map[string]string{"Date Created": "Creation Date", "Date Modified": "Last Modified Date"},
 		clockUnits: true,
 	},
+	"is.workflow.actions.filter.calendarevents": {
+		find:   "findCalendarEvents",
+		filter: "filterCalendarEvents",
+		fields: append(namedFields([]string{"Name", "Title", "Location", "Notes", "File Extension", "File Path"}, filterText),
+			filterField{"Start Date", "Start Date", filterRequiredDate},
+			filterField{"End Date", "End Date", filterDate},
+			filterField{"Calendar", "Calendar", filterChoice},
+			filterField{"My Status", "My Status", filterChoice},
+			filterField{"Duration", "Duration", filterDuration},
+			filterField{"Number of Attendees", "Number of Attendees", filterNumber},
+			filterField{"Is All Day", "Is All Day", filterBool},
+			filterField{"Is Canceled", "Canceled", filterBool},
+			filterField{"Organizer Is Me", "Organizer Is Me", filterBool},
+			filterField{"Has Alarms", "Has Alarms", filterBool},
+			filterField{"Date Created", "Creation Date", filterTimestamp},
+			filterField{"Date Modified", "Last Modified Date", filterTimestamp},
+		),
+		sortNames: map[string]string{"Date Created": "Creation Date", "Date Modified": "Last Modified Date"},
+		choices: map[string][]string{
+			"My Status": {"Accepted", "Completed", "Declined", "Delegated", "In Process", "Pending", "Tentative", "Unknown"},
+		},
+		clockUnits:   true,
+		required:     "Start Date",
+		defaultWhere: `"Start Date" inTheNext 7 days`,
+	},
+}
+
+// negatedNames are menu entries for the opposite of a yes or no property.
+var negatedNames = map[string]string{
+	"Has No Photo":        "Has Photo",
+	"Has No Alarms":       "Has Alarms",
+	"Is Not All Day":      "Is All Day",
+	"Is Not Canceled":     "Is Canceled",
+	"Organizer Is Not Me": "Organizer Is Me",
 }
 
 var textOperators = []filterOperator{
@@ -158,6 +201,13 @@ var filterUnits = []filterUnit{
 	{"years", 4},
 }
 
+// requiredDateOperators are the ones that give the search a range to look in.
+var requiredDateOperators = slices.DeleteFunc(slices.Clone(dateOperators), func(o filterOperator) bool {
+	return slices.Contains([]string{"!=", ">", ">=", "<", "<="}, o.word)
+})
+
+var durationUnits = []filterUnit{{"seconds", 128}, {"minutes", 64}, {"hours", 32}, {"days", 16}}
+
 var clockFilterUnits = append([]filterUnit{{"seconds", 128}, {"minutes", 64}, {"hours", 32}}, filterUnits...)
 
 // sizeUnits are NSByteCountFormatter unit values.
@@ -195,8 +245,10 @@ func operatorsFor(kind filterKind) []filterOperator {
 		return dateOperators
 	case filterTimestamp:
 		return timestampOperators
-	case filterSize:
+	case filterSize, filterDuration, filterNumber:
 		return sizeOperators
+	case filterRequiredDate:
+		return requiredDateOperators
 	default:
 		return textOperators
 	}
@@ -207,6 +259,8 @@ func unitsFor(spec *contentFilterSpec, kind filterKind, operator filterOperator)
 	switch {
 	case kind == filterSize:
 		return sizeUnits
+	case kind == filterDuration:
+		return durationUnits
 	case operator.period && spec.clockUnits:
 		return clockFilterUnits
 	case operator.period:
@@ -220,11 +274,14 @@ func unitsFor(spec *contentFilterSpec, kind filterKind, operator filterOperator)
 
 // collectWhereClause reads the `where` clause that can follow a Find or Filter action call.
 func collectWhereClause(call string) *contentFilter {
+	var spec, supported = contentFilterSpecs[fullIdentifier(call, actions[call])]
 	if !whereAhead() {
+		if supported && spec.required != "" {
+			parserError(fmt.Sprintf("%s() needs a \"%s\" to search in, like: %s(...) where %s", call, spec.required, call, spec.defaultWhere))
+		}
 		return nil
 	}
 
-	var spec, supported = contentFilterSpecs[fullIdentifier(call, actions[call])]
 	if !supported {
 		parserError(fmt.Sprintf("%s() doesn't take a 'where' filter.", call))
 	}
@@ -233,18 +290,92 @@ func collectWhereClause(call string) *contentFilter {
 	advanceTimes(len("where"))
 
 	var filter = &contentFilter{prefix: -1}
+	var group *contentFilter
 	for {
 		skipWhitespace()
-		filter.rows = append(filter.rows, collectFilterRow(spec))
-		if !collectFilterJoin(filter) {
+		if char == '(' {
+			if spec.required == "" {
+				parserError("This filter matches either all of its comparisons or any of them, so it can't have parentheses.")
+			}
+			if group != nil {
+				parserError("A filter can only have one group in parentheses.")
+			}
+			group = collectFilterGroup(spec)
+		} else {
+			filter.rows = append(filter.rows, collectFilterRow(spec))
+		}
+		if !collectFilterJoin(spec, filter, false) {
 			break
 		}
 	}
 	if filter.prefix == -1 {
 		filter.prefix = conditionFilterPrefixes[And]
 	}
+	if spec.required != "" {
+		return requiredFilter(spec, filter, group)
+	}
 
 	return filter
+}
+
+// collectFilterGroup reads the comparisons in parentheses.
+func collectFilterGroup(spec *contentFilterSpec) *contentFilter {
+	advance()
+	var group = &contentFilter{prefix: -1}
+	for {
+		skipWhitespace()
+		if char == '(' {
+			parserError("A filter can't have parentheses inside parentheses.")
+		}
+		group.rows = append(group.rows, collectFilterRow(spec))
+		if !collectFilterJoin(spec, group, true) {
+			break
+		}
+	}
+	skipWhitespace()
+	if char != ')' {
+		parserError("Expected && or || and another comparison, or a closing parenthesis.")
+	}
+	advance()
+
+	return group
+}
+
+// requiredFilter puts the row Shortcuts always applies first. The prefix only covers the rows after it.
+func requiredFilter(spec *contentFilterSpec, filter *contentFilter, group *contentFilter) *contentFilter {
+	var isRequired = func(row filterRow) bool { return row.field.property == spec.required }
+	if group != nil && slices.ContainsFunc(group.rows, isRequired) {
+		parserError(fmt.Sprintf("\"%s\" always applies, so it goes outside the parentheses. %s", spec.required, requiredFilterHint(spec)))
+	}
+
+	var result = &contentFilter{prefix: conditionFilterPrefixes[And]}
+	var others []filterRow
+	for _, row := range filter.rows {
+		if isRequired(row) {
+			result.rows = append(result.rows, row)
+		} else {
+			others = append(others, row)
+		}
+	}
+	if len(result.rows) != 1 {
+		parserError(fmt.Sprintf("This filter needs \"%s\" exactly once, like: where %s", spec.required, spec.defaultWhere))
+	}
+	if group != nil {
+		if group.prefix == conditionFilterPrefixes[Or] {
+			if len(others) > 0 {
+				parserError(fmt.Sprintf("Next to a group with '||', the only other comparison can be \"%s\".", spec.required))
+			}
+			result.prefix = group.prefix
+		}
+		others = append(others, group.rows...)
+	}
+	result.rows = append(result.rows, others...)
+
+	return result
+}
+
+func requiredFilterHint(spec *contentFilterSpec) string {
+	return fmt.Sprintf(`Write it like: where %s && ("Title" contains "a" || "Title" contains "b")`, spec.defaultWhere)
 }
 
 // whereAhead reports whether the word `where` follows on the same line.
@@ -262,7 +393,7 @@ func whereAhead() bool {
 }
 
 // collectFilterJoin reads the && or || before another comparison, which may be on the next line.
-func collectFilterJoin(filter *contentFilter) bool {
+func collectFilterJoin(spec *contentFilterSpec, filter *contentFilter, grouped bool) bool {
 	var savedIdx, savedChar, savedLine, savedLineChar = idx, char, lineIdx, lineCharIdx
 	skipWhitespace()
 
@@ -277,6 +408,9 @@ func collectFilterJoin(filter *contentFilter) bool {
 		return false
 	}
 
+	if join == Or && spec.required != "" && !grouped {
+		parserError(fmt.Sprintf("\"%s\" always applies, so '||' has to go in parentheses. %s", spec.required, requiredFilterHint(spec)))
+	}
 	var prefix = conditionFilterPrefixes[join]
 	if filter.prefix != -1 && filter.prefix != prefix {
 		parserError("A filter matches either all of its comparisons or any of them, so '&&' and '||' can't be mixed.")
@@ -311,8 +445,8 @@ func collectFilterRow(spec *contentFilterSpec) filterRow {
 			names = append(names, f.name)
 		}
 		var hint string
-		if name == "Has No Photo" {
-			hint = `Write it as "Has Photo" == false. `
+		if positive, negated := negatedNames[name]; negated && slices.ContainsFunc(spec.fields, func(f filterField) bool { return f.name == positive }) {
+			hint = fmt.Sprintf("Write it as \"%s\" == false. ", positive)
 		}
 		parserError(fmt.Sprintf("'%s' can't be filtered on. %sChoose one of: %s", name, hint, strings.Join(names, ", ")))
 	}
@@ -333,6 +467,14 @@ func collectFilterRow(spec *contentFilterSpec) filterRow {
 
 	for i := 0; i < row.operator.count; i++ {
 		row.values = append(row.values, collectFilterValue(row))
+	}
+	if choices, limited := spec.choices[row.field.property]; limited {
+		var choice = row.values[0].value.(string)
+		var choiceIdx = slices.IndexFunc(choices, func(c string) bool { return strings.EqualFold(c, choice) })
+		if choiceIdx == -1 {
+			parserError(fmt.Sprintf("'%s' isn't a \"%s\". Choose one of: %s", choice, row.field.name, strings.Join(choices, ", ")))
+		}
+		row.values[0].value = choices[choiceIdx]
 	}
 
 	if units := unitsFor(spec, row.field.kind, row.operator); units != nil {
@@ -387,11 +529,11 @@ func collectFilterValue(row filterRow) actionArgument {
 		if variable {
 			advance()
 		}
-		// A reference ends at the next space or line end, whichever comes first.
+		// A reference ends at the next space, line end or closing parenthesis, whichever comes first.
 		var until = ' '
 		for i := idx; i < len(chars) && chars[i] != ' '; i++ {
-			if chars[i] == '\n' {
-				until = '\n'
+			if chars[i] == '\n' || chars[i] == ')' {
+				until = chars[i]
 				break
 			}
 		}
@@ -418,6 +560,14 @@ func checkFilterValue(row filterRow, valueType tokenType, value any) {
 		if valueType != Integer {
 			parserError(fmt.Sprintf("\"%s\" needs a typed size, like: 50 MB", name))
 		}
+	case filterDuration:
+		if valueType != Integer {
+			parserError(fmt.Sprintf("\"%s\" needs a typed length, like: 30 minutes", name))
+		}
+	case filterNumber:
+		if valueType != Integer {
+			parserError(fmt.Sprintf("\"%s\" needs a typed whole number.", name))
+		}
 	case filterBool:
 		if valueType != Bool {
 			parserError(fmt.Sprintf("\"%s\" is compared with true or false.", name))
@@ -426,7 +576,7 @@ func checkFilterValue(row filterRow, valueType tokenType, value any) {
 		if !isText || (valueType == String && strings.Contains(value.(string), "{")) {
 			parserError(fmt.Sprintf("\"%s\" needs its choice typed out in quotes.", name))
 		}
-	case filterDate, filterTimestamp:
+	case filterDate, filterTimestamp, filterRequiredDate:
 		if valueType == Variable {
 			return
 		}
@@ -484,12 +634,17 @@ func addContentFilter(params map[string]any) {
 func makeContentFilter(spec *contentFilterSpec, filter *contentFilter) map[string]any {
 	var templates = []any{}
 	for _, row := range filter.rows {
-		templates = append(templates, map[string]any{
+		var template = map[string]any{
 			"Property":  row.field.property,
 			"Operator":  row.operator.code,
 			"Removable": true,
 			"Values":    makeFilterValues(spec, row),
-		})
+		}
+		if row.field.kind == filterRequiredDate {
+			template["Removable"] = false
+			template["Bounded"] = true
+		}
+		templates = append(templates, template)
 	}
 
 	return map[string]any{
@@ -510,6 +665,12 @@ func makeFilterValues(spec *contentFilterSpec, row filterRow) map[string]any {
 		values["Unit"] = row.unit
 		return values
 	}
+	if row.field.kind == filterNumber {
+		return map[string]any{"Number": strconv.Itoa(row.values[0].value.(int))}
+	}
+	if row.field.kind == filterDuration {
+		return map[string]any{"Number": strconv.Itoa(row.values[0].value.(int)), "Unit": row.unit}
+	}
 	if row.field.kind == filterSize {
 		values["Number"] = strconv.Itoa(row.values[0].value.(int))
 		values["ByteCountUnit"] = row.unit
@@ -518,7 +679,7 @@ func makeFilterValues(spec *contentFilterSpec, row filterRow) map[string]any {
 
 	for i, arg := range row.values {
 		switch row.field.kind {
-		case filterDate, filterTimestamp:
+		case filterDate, filterTimestamp, filterRequiredDate:
 			var key = "Date"
 			if i == 1 {
 				key = "AnotherDate"
@@ -649,6 +810,8 @@ func decompContentFind(spec *contentFilterSpec, action *ShortcutAction) (code st
 			return "", filterProblem
 		}
 		code += where
+	} else if spec.required != "" {
+		code += " where " + spec.defaultWhere
 	}
 
 	return code, ""
@@ -684,6 +847,9 @@ func decompContentFilter(spec *contentFilterSpec, filter any) (where string, pro
 		return "", "its filter isn't in a form Cherri knows"
 	}
 	if len(rows) == 0 {
+		if spec.required != "" {
+			return "", "its filter has no " + spec.required
+		}
 		return "", ""
 	}
 	if isTrue(table["WFContentPredicateBoundedDate"]) {
@@ -695,7 +861,7 @@ func decompContentFilter(spec *contentFilterSpec, filter any) (where string, pro
 		return "", "its filter doesn't say whether to match all or any"
 	}
 
-	var comparisons []string
+	var required, comparisons []string
 	for _, row := range rows {
 		var template, isMap = row.(map[string]any)
 		if !isMap {
@@ -705,7 +871,20 @@ func decompContentFilter(spec *contentFilterSpec, filter any) (where string, pro
 		if rowProblem != "" {
 			return "", rowProblem
 		}
-		comparisons = append(comparisons, comparison)
+		if spec.required != "" && template["Property"] == spec.required {
+			required = append(required, comparison)
+		} else {
+			comparisons = append(comparisons, comparison)
+		}
+	}
+	if spec.required != "" {
+		if len(required) != 1 {
+			return "", fmt.Sprintf("its filter has %d rows for %s", len(required), spec.required)
+		}
+		if prefix == conditionFilterPrefixes[Or] && len(comparisons) > 1 {
+			return fmt.Sprintf(" where %s && (%s)", required[0], strings.Join(comparisons, " || ")), ""
+		}
+		return " where " + strings.Join(append(required, comparisons...), " && "), ""
 	}
 
 	return " where " + strings.Join(comparisons, fmt.Sprintf(" %s ", convertFilterPrefix(prefix))), ""
@@ -713,7 +892,7 @@ func decompContentFilter(spec *contentFilterSpec, filter any) (where string, pro
 
 func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparison string, problem string) {
 	for key := range template {
-		if !slices.Contains([]string{"Property", "Operator", "Values", "Removable"}, key) {
+		if !slices.Contains([]string{"Property", "Operator", "Values", "Removable", "Bounded"}, key) {
 			return "", "a filter row has a setting called " + key
 		}
 	}
@@ -724,6 +903,9 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 		return "", "it filters on " + property
 	}
 	var field = spec.fields[fieldIdx]
+	if isTrue(template["Bounded"]) && field.kind != filterRequiredDate {
+		return "", field.name + " is bounded by date"
+	}
 
 	var code, isNumber = wholeNumber(template["Operator"])
 	var operators = operatorsFor(field.kind)
@@ -751,9 +933,17 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 		return fmt.Sprintf("%s %d %s", comparison, number, units[unitIdx].word), ""
 	}
 
+	if field.kind == filterNumber {
+		var number, ok = wholeNumber(values["Number"])
+		if !ok {
+			return "", unreadable
+		}
+		return fmt.Sprintf("%s %d", comparison, number), ""
+	}
+
 	var keys []string
 	switch field.kind {
-	case filterDate, filterTimestamp:
+	case filterDate, filterTimestamp, filterRequiredDate:
 		keys = []string{"Date", "AnotherDate"}
 	case filterBool:
 		keys = []string{"Bool"}
@@ -775,6 +965,9 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 		var written, ok = decompFilterValue(field.kind, stored)
 		if !ok {
 			return "", unreadable
+		}
+		if choices, limited := spec.choices[property]; limited && !slices.Contains(choices, strings.Trim(written, `"`)) {
+			return "", "it filters on an unknown " + field.name
 		}
 		comparison += " " + written
 	}
@@ -800,7 +993,7 @@ func decompFilterValue(kind filterKind, stored any) (written string, ok bool) {
 			return "", false
 		}
 		return fmt.Sprintf("\"%s\"", escapeString(name)), true
-	case filterDate, filterTimestamp:
+	case filterDate, filterTimestamp, filterRequiredDate:
 		if date, isDate := stored.(time.Time); isDate {
 			var local = date.In(time.Local)
 			var layout = dateLayouts[1]
