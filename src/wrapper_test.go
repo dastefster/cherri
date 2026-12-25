@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.36 BUILD 2026-12-25 03:19
+// v0.0.38 BUILD 2026-12-25 04:07
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -1095,6 +1095,72 @@ filterFiles(nil)
 	mustCompile(t, imported)
 }
 
+func TestFindCalendarEventsWhere(t *testing.T) {
+	var compiled = mustCompile(t, `#include 'actions/calendar'
+@word = "test"
+@events = findCalendarEvents("Duration", "Longest First", 3) where "Start Date" <> "2026-12-20" "2026-12-31 08:30" && "Calendar" == "Personal" && "Duration" >= 120 minutes && "My Status" == "pending" && "Number of Attendees" <= 50 && "Is Canceled" == false
+const any = findCalendarEvents() where "Start Date" isToday && ("Calendar" == "Personal" || "Has Alarms" == true || "Title" contains @word)
+const last = findCalendarEvents() where "Title" contains "a" && "Start Date" inTheLast 12 hours
+const narrowed = filterCalendarEvents(@events, "Start Date", "Latest First") where "Start Date" inTheNext 2 weeks
+`)
+	for stored, count := range map[string]int{"<key>Bounded</key>": 4, "<string>Canceled</string>": 1, "<string>Pending</string>": 1} {
+		if found := strings.Count(string(compiled), stored); found != count {
+			t.Errorf("expected %s %d times, found %d", stored, count, found)
+		}
+	}
+
+	var imported, err = Decompile(compiled, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		`findCalendarEvents("Duration", "Longest First", 3) where "Start Date" <> "2026-12-20" "2026-12-31 08:30" && "Calendar" == "Personal" && "Duration" >= 120 minutes && "My Status" == "Pending" && "Number of Attendees" <= 50 && "Is Canceled" == false`,
+		`where "Start Date" isToday && ("Calendar" == "Personal" || "Has Alarms" == true || "Title" contains @word)`,
+		`where "Start Date" inTheLast 12 hours && "Title" contains "a"`,
+		`"Start Date", "Latest First") where "Start Date" inTheNext 2 weeks`,
+	} {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+}
+
+func TestCalendarSortOrderWords(t *testing.T) {
+	var lines = []string{
+		`findCalendarEvents("Number of Attendees", "Biggest First") where "Start Date" isToday`,
+		`findCalendarEvents("Number of Attendees", "Smallest First") where "Start Date" isToday`,
+		`findCalendarEvents("Calendar", "Descending") where "Start Date" isToday`,
+		`findCalendarEvents("My Status", "Ascending") where "Start Date" isToday`,
+	}
+	var source = "#include 'actions/calendar'\n"
+	for i, line := range lines {
+		source += fmt.Sprintf("const sorted%d = %s\n", i, line)
+	}
+	var imported, err = Decompile(mustCompile(t, source), "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range lines {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+}
+
+// Shortcuts stores nothing for an untouched action, but it still only looks at the next 7 days.
+func TestImportWritesTheHiddenCalendarRange(t *testing.T) {
+	var imported, err = Decompile(mustCompile(t, "rawAction(\"is.workflow.actions.filter.calendarevents\")\n"), "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(imported, `findCalendarEvents() where "Start Date" inTheNext 7 days`) {
+		t.Fatalf("the default range is missing:\n%s", imported)
+	}
+	mustCompile(t, imported)
+}
+
 func TestTypedDatesUseTheGivenTimeZone(t *testing.T) {
 	var previous = time.Local
 	defer func() { time.Local = previous }()
@@ -1112,19 +1178,30 @@ func TestTypedDatesUseTheGivenTimeZone(t *testing.T) {
 
 func TestWhereMistakesAreReported(t *testing.T) {
 	for source, expected := range map[string]string{
-		`findContacts() where "Name" == "a" && "Company" == "b" || "Notes" == "c"`: "can't be mixed",
-		`findContacts() where "Shoe Size" == "9"`:                                  "can't be filtered on",
-		`findContacts() where "Has No Photo" == true`:                              "== false",
-		`findContacts() where "Group" contains "Fam"`:                              "doesn't work with",
-		`findContacts() where "Date Created" inTheNext 2 days`:                     "doesn't work with",
-		`findContacts() where "Birthday" == "tomorrow"`:                            "date written as",
-		`findContacts() where "Birthday" inTheLast 2 fortnights`:                   "Expected a unit (days",
-		`findContacts() where "Birthday" inTheLast 2 hours`:                        "Expected a unit (days",
-		`filterFiles(nil) where "File Size" > 50MB`:                                "like 50 MB",
-		`filterFiles(nil) where "File Size" contains 5 MB`:                         "doesn't work with",
-		`alert("hi") where "Name" == "a"`:                                          "doesn't take a 'where' filter",
+		`findContacts() where "Name" == "a" && "Company" == "b" || "Notes" == "c"`:                                "can't be mixed",
+		`findContacts() where "Shoe Size" == "9"`:                                                                 "can't be filtered on",
+		`findContacts() where "Has No Photo" == true`:                                                             "== false",
+		`findContacts() where "Group" contains "Fam"`:                                                             "doesn't work with",
+		`findContacts() where "Date Created" inTheNext 2 days`:                                                    "doesn't work with",
+		`findContacts() where "Birthday" == "tomorrow"`:                                                           "date written as",
+		`findContacts() where "Birthday" inTheLast 2 fortnights`:                                                  "Expected a unit (days",
+		`findContacts() where "Birthday" inTheLast 2 hours`:                                                       "Expected a unit (days",
+		`filterFiles(nil) where "File Size" > 50MB`:                                                               "like 50 MB",
+		`filterFiles(nil) where "File Size" contains 5 MB`:                                                        "doesn't work with",
+		`alert("hi") where "Name" == "a"`:                                                                         "doesn't take a 'where' filter",
+		`findContacts() where ("Name" == "a" || "Name" == "b")`:                                                   "can't have parentheses",
+		`findCalendarEvents()`:                                                                                    "needs a \"Start Date\"",
+		`findCalendarEvents() where "Title" == "a"`:                                                               "exactly once",
+		`findCalendarEvents() where "Start Date" isToday || "Title" == "a"`:                                       "in parentheses",
+		`findCalendarEvents() where ("Start Date" isToday || "Title" == "a")`:                                     "outside the parentheses",
+		`findCalendarEvents() where "Start Date" > "2026-12-01"`:                                                  "doesn't work with",
+		`findCalendarEvents() where "Start Date" isToday && "Title" == "a" && ("Notes" == "b" || "Notes" == "c")`: "only other comparison",
+		`findCalendarEvents() where "Start Date" isToday && ("Notes" == "b" || "Notes" == "c"`:                    "closing parenthesis",
+		`findCalendarEvents() where "Start Date" isToday && "My Status" == "Maybe"`:                               "Choose one of: Accepted",
+		`findCalendarEvents() where "Start Date" isToday && "Is Not All Day" == true`:                             "\"Is All Day\" == false",
+		`findCalendarEvents() where "Start Date" isToday && "Duration" > 2 weeks`:                                 "Expected a unit (seconds",
 	} {
-		var _, err = Compile("#include 'actions/contacts'\n"+source+"\n", "Shortcut")
+		var _, err = Compile("#include 'actions/contacts'\n#include 'actions/calendar'\n"+source+"\n", "Shortcut")
 		if err == nil || !strings.Contains(err.Error(), expected) {
 			t.Errorf("%s: expected an error about %q, got %v", source, expected, err)
 		}
