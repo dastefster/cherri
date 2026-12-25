@@ -1,6 +1,6 @@
 // ===================================
 // Control Flow Actions
-// v0.0.4 BUILD 2026-12-16 16:40
+// v0.0.5 BUILD 2026-12-25 09:16
 // If, Repeat, Repeat with Each and Choose from Menu for the action picker. In Cherri these are blocks (if @x == 5 { }, repeat i for 3 { }, for item in @items { } and menu "Pick one" { item "One": }), not actions you call, so the compiler's catalog does not list them. These hand-made entries sit in their own Control Flow section, open a form like any other action, and write the whole block with the cursor left inside the braces.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -167,11 +167,10 @@ nonisolated enum ControlFlowActions {
 extension ActionCatalog {
     // Goes in before the Variables section is added, so Variables stays first and Control Flow follows it.
     nonisolated func addingControlFlowActions() -> ActionCatalog {
-        ActionCatalog(
-            compilerVersion: compilerVersion,
-            categories: [ControlFlowActions.category] + categories,
-            actions: ControlFlowActions.actions + actions
-        )
+        var catalog = self
+        catalog.categories = [ControlFlowActions.category] + categories
+        catalog.actions = ControlFlowActions.actions + actions
+        return catalog
     }
 }
 

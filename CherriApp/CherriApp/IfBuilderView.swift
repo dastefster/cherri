@@ -1,6 +1,6 @@
 // ===================================
 // If Builder
-// v0.0.4 BUILD 2026-12-16 16:40
+// v0.0.6 BUILD 2026-12-25 11:23
 // The If form's own sections: one block per condition (variable, condition, value), an All or Any switch between the first two conditions once there are two or more, Otherwise If branches that each have their own conditions, and a switch for an Otherwise branch. Everything is kept in the action form's dictionary, so the live preview and the Insert button work like they do for every other action.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -16,6 +16,8 @@ struct IfBuilderSection: View {
     // What the variable menu offers at the cursor, loop variables included.
     let variables: [String]
     let codeAbove: String
+    // What each action gives back, so a number comparison can leave out the variables that can't be one.
+    var returns: [String: String] = [:]
 
     private var elseIfCount: Int {
         max(0, Int(values[IfConditions.elseIfsKey] ?? "") ?? 0)
@@ -28,6 +30,7 @@ struct IfBuilderSection: View {
                 values: $values,
                 variables: variables,
                 codeAbove: codeAbove,
+                returns: returns,
                 branch: branch,
                 onRemove: branch == 0 ? nil : { removeBranch(branch) }
             )
@@ -95,6 +98,8 @@ private struct IfBranchSection: View {
     @Binding var values: [String: String]
     let variables: [String]
     let codeAbove: String
+    // What each action gives back, so a number comparison can leave out the variables that can't be one.
+    var returns: [String: String] = [:]
     let branch: Int
     // Set on every branch except the If, which can't be removed.
     let onRemove: (() -> Void)?
@@ -169,7 +174,7 @@ private struct IfBranchSection: View {
                     .autocorrectionDisabled()
                     .font(.system(.body, design: .monospaced))
 
-                variableMenu(row)
+                VariableMenu(variables: variables) { values[IfConditions.key(row, "left", branch: branch)] = $0 }
             }
         }
         .padding(.vertical, 2)
@@ -193,9 +198,9 @@ private struct IfBranchSection: View {
         .padding(.vertical, 2)
 
         if chosen.values == 2 {
-            betweenFields(row)
+            betweenFields(row, left: left)
         } else if chosen.values == 1 {
-            valueField(row, numbersOnly: chosen.kinds == ["number"])
+            valueField(row, numbersOnly: chosen.kinds == ["number"], left: left)
         }
 
         if row > 0 {
@@ -210,7 +215,7 @@ private struct IfBranchSection: View {
 
     // Text, Number or Variable, like the value of Set Variable. Conditions that only compare numbers skip the Text choice.
     @ViewBuilder
-    private func valueField(_ row: Int, numbersOnly: Bool) -> some View {
+    private func valueField(_ row: Int, numbersOnly: Bool, left: String) -> some View {
         let kindKey = IfConditions.key(row, "kind", branch: branch)
         let kind = values[kindKey] ?? (numbersOnly ? "number" : "")
 
@@ -231,52 +236,56 @@ private struct IfBranchSection: View {
             // A number gets the digit pad, like the value of Set Variable. Text and variable names keep the normal keyboard.
             if kind == "number" {
                 NumberField(title: "Value", prompt: prompt(for: kind), text: binding(IfConditions.key(row, "v", branch: branch)))
+            } else if kind == "variable" {
+                HStack(spacing: 8) {
+                    TextField("Value", text: binding(IfConditions.key(row, "v", branch: branch)), prompt: Text(prompt(for: kind)))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.system(.body, design: .monospaced))
+
+                    pickValue(IfConditions.key(row, "v", branch: branch), from: offered(left: left, numbersOnly: numbersOnly))
+                }
             } else {
-                TextField("Value", text: binding(IfConditions.key(row, "v", branch: branch)), prompt: Text(prompt(for: kind)))
+                BracedTextField(title: "Value", prompt: prompt(for: kind), text: binding(IfConditions.key(row, "v", branch: branch)), variables: variables)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .font(.system(.body, design: kind.isEmpty ? .default : .monospaced))
             }
         }
         .padding(.vertical, 2)
     }
 
-    private func betweenFields(_ row: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func betweenFields(_ row: Int, left: String) -> some View {
+        let fitting = offered(left: left, numbersOnly: true)
+        let low = IfConditions.key(row, "v", branch: branch)
+        let high = IfConditions.key(row, "v2", branch: branch)
+
+        return VStack(alignment: .leading, spacing: 6) {
             Text("Between")
                 .font(.subheadline.weight(.semibold))
 
             HStack(spacing: 8) {
-                NumberField(title: "From", prompt: "From, like 1", text: binding(IfConditions.key(row, "v", branch: branch)))
+                NumberField(title: "From", prompt: "From", text: binding(low))
+                pickValue(low, from: fitting, clearable: true)
                 Text("and")
                     .foregroundStyle(Color.helperText)
-                NumberField(title: "To", prompt: "To, like 10", text: binding(IfConditions.key(row, "v2", branch: branch)))
+                NumberField(title: "To", prompt: "To", text: binding(high))
+                pickValue(high, from: fitting, clearable: true)
             }
         }
         .padding(.vertical, 2)
     }
 
-    // Picking a name avoids typos and the easy-to-forget @ that mutable variables need.
-    private func variableMenu(_ row: Int) -> some View {
-        let key = IfConditions.key(row, "left", branch: branch)
+    private func offered(left: String, numbersOnly: Bool) -> (variables: [String], builtIns: [String]) {
+        EditorVariables.comparable(with: left, numbersOnly: numbersOnly, in: codeAbove, returns: returns)
+    }
 
-        return Menu {
-            if !variables.isEmpty {
-                Section("In your code") {
-                    ForEach(variables, id: \.self) { name in
-                        Button(name) { values[key] = name }
-                    }
-                }
-            }
+    // The menu beside a value. Nothing to pick means no menu.
+    @ViewBuilder
+    private func pickValue(_ key: String, from offered: (variables: [String], builtIns: [String]), clearable: Bool = false) -> some View {
+        let filled = !(values[key] ?? "").isEmpty
 
-            Section("Built in") {
-                ForEach(EditorVariables.builtIns, id: \.self) { name in
-                    Button(name) { values[key] = name }
-                }
-            }
-        } label: {
-            Image(systemName: "chevron.down.circle")
-                .font(.title3)
+        if !offered.variables.isEmpty || !offered.builtIns.isEmpty {
+            VariableMenu(variables: offered.variables, builtIns: offered.builtIns, onClear: clearable && filled ? { values[key] = "" } : nil) { values[key] = $0 }
         }
     }
 
@@ -344,6 +353,23 @@ private struct IfBranchSection: View {
 }
 
 // ===================================
+// WHAT CAN BE COMPARED
+// ===================================
+
+extension EditorVariables {
+    // Anything can be compared with anything, unless the condition or the left side is about numbers. Then only what can be a number is offered.
+    static func comparable(with left: String, numbersOnly: Bool, in codeAbove: String, returns: [String: String]) -> (variables: [String], builtIns: [String]) {
+        let name = left.trimmingCharacters(in: .whitespaces)
+        let held = heldType(of: name, in: codeAbove, returns: returns) ?? heldType(of: "@" + name, in: codeAbove, returns: returns)
+
+        guard numbersOnly || held == "number" || held == "float" else { return (namesInScope(of: codeAbove), builtIns) }
+
+        let number = CatalogParam(name: "value", type: "number", values: nil, optional: nil, literal: nil, repeats: nil, qty: nil, defaultValue: nil)
+        return (number.fittingVariables(in: codeAbove, returns: returns), [])
+    }
+}
+
+// ===================================
 // NUMBER FIELD
 // ===================================
 
@@ -371,7 +397,8 @@ private struct NumberField: View {
                     }
                 }
 
-            if focused {
+            // Flipping the sign only makes sense on a number, not on a variable picked into the field.
+            if focused && text.allSatisfy({ $0.isNumber || $0 == "." || $0 == "-" }) {
                 Button {
                     text = text.hasPrefix("-") ? String(text.dropFirst()) : "-" + text
                 } label: {

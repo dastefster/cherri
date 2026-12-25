@@ -1,6 +1,6 @@
  // ===================================
 // Action Catalog
-// v0.0.12 BUILD 2026-12-16 18:15
+// v0.0.14 BUILD 2026-12-25 10:27
 // Loads the list of every Cherri action from the embedded compiler, gives each a readable name, and turns an action into starter code to insert.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -21,9 +21,11 @@ nonisolated struct CatalogParam: Codable, Hashable {
     let repeats: Bool?
     let qty: Bool?
     let defaultValue: String?
+    // The parameter names an app, so its field offers the App Store search.
+    var app: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case name, type, values, optional, literal, repeats, qty
+        case name, type, values, optional, literal, repeats, qty, app
         case defaultValue = "default"
     }
 
@@ -45,6 +47,11 @@ nonisolated struct CatalogAction: Codable, Identifiable, Hashable {
     let nonMacOnly: Bool?
     let minVersion: Double?
     let maxVersion: Double?
+    // What the person has to pick or set up themselves, because code can't.
+    var note: String? = nil
+    // The filter of a Find action. Its Filter twin is folded into it, so the picker lists the two as one.
+    var find: CatalogFind? = nil
+    var foldedInto: String? = nil
 
     var id: String { name }
 
@@ -75,8 +82,16 @@ nonisolated struct ActionCatalog: Codable {
     static let targetVersion = 27.0
 
     let compilerVersion: String
-    let categories: [CatalogCategory]
-    let actions: [CatalogAction]
+    var categories: [CatalogCategory]
+    var actions: [CatalogAction]
+    var triggers: [CatalogTrigger] = []
+    var schedule = CatalogSchedule()
+    var apps: [CatalogApp] = []
+
+    // What each action gives back, for the ones that say.
+    var returns: [String: String] {
+        Dictionary(actions.compactMap { action in action.returns.map { (action.name, $0) } }) { first, _ in first }
+    }
 }
 
 // ===================================
@@ -105,18 +120,20 @@ extension CatalogAction {
         name.lowercased().contains(query)
             || displayName.lowercased().contains(query)
             || (ActionVariants.variant(for: name)?.alternate.lowercased().contains(query) ?? false)
+            // Apple renamed Show Result to Show Content, and people still look for the old name.
+            || (name == "show" && "show result".contains(query))
             || (name == ModelActions.primary && ModelActions.searchTerms.contains { $0.contains(query) })
             || VariableActions.aliases(for: name).contains { $0.contains(query) }
             || ControlFlowActions.aliases(for: name).contains { $0.contains(query) }
+            || (find?.filter.spacedFromCamelCase.lowercased().contains(query) ?? false)
             || (title ?? "").lowercased().contains(query)
             || (description ?? "").lowercased().contains(query)
     }
 
-    // Cherri's own doc comments mislabel two actions (copy-paste slips upstream: Take Video is titled "Take Photo", Play Later is titled "Play Next"), and one is out of date (Apple renamed Show Result to Show Content), so they're corrected here. If Cherri fixes them, these just say the same thing. Search still finds the old name, because it also reads the documented title.
+    // Cherri's own doc comments mislabel two actions (copy-paste slips upstream: Take Video is titled "Take Photo", Play Later is titled "Play Next"), so they're corrected here. If Cherri fixes them, these just say the same thing.
     private nonisolated static let titleFixes: [String: String] = [
         "takeVideo": "Take Video",
         "playLater": "Play Later",
-        "show": "Show Content",
         ModelActions.primary: ModelActions.title,
     ]
 
@@ -143,6 +160,11 @@ extension CatalogAction {
         // Repeat and Repeat with Each are blocks, so their starter code is a whole block.
         if let statement = controlFlowStatement(with: [:], takenNames: []) {
             return statement.text
+        }
+
+        // Some Find actions won't compile without a filter, so theirs comes with one.
+        if let find {
+            return find.statement(with: [:]).text
         }
 
         let required = params.filter { !$0.isOptional }
@@ -182,6 +204,21 @@ extension CatalogParam {
 // ===================================
 
 extension String {
+    // Cherri's descriptions put parameter names in backticks. This shows them as code instead of showing the marks.
+    nonisolated var withCodeWords: AttributedString {
+        let parts = components(separatedBy: "`")
+
+        var result = AttributedString()
+        for (index, part) in parts.enumerated() {
+            var piece = AttributedString(part)
+            // Three of Cherri's descriptions forget the closing mark, so what follows a lone one is plain text.
+            if index % 2 == 1, index < parts.count - 1 { piece.inlinePresentationIntent = .code }
+            result += piece
+        }
+
+        return result
+    }
+
     // "getBatteryLevel" becomes "Get Battery Level" and "getURL" becomes "Get URL".
     nonisolated var spacedFromCamelCase: String {
         let chars = Array(self)

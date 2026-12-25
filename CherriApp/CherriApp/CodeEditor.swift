@@ -1,6 +1,6 @@
 // ===================================
 // Code Editor
-// v0.0.17 BUILD 2026-12-15 19:55
+// v0.0.19 BUILD 2026-12-25 09:40
 // Cursor-aware text editor (a UIKit text view inside SwiftUI) so actions and values land where the cursor is, not at the end. A quick swipe down on the editor dismisses the keyboard. Undo and redo buttons ride above the keyboard and shaking the phone asks to undo, like everywhere else in iOS. The editor keeps its own undo history: a line, a paste or a picker insert is one step.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -79,6 +79,21 @@ final class EditorController {
         if let cursorOffset {
             textView.selectedRange = NSRange(location: insertAt + lead + cursorOffset, length: 0)
         }
+    }
+
+    // A #trigger line belongs at the top of the code wherever the cursor is, so the cursor stays on the line it was on.
+    func insertTrigger(_ line: String) {
+        guard let textView else { return }
+
+        let (location, text) = TriggerPlacement.place(line, in: textView.text)
+        let length = (text as NSString).length
+        var selection = textView.selectedRange
+        if selection.location >= location { selection.location += length }
+
+        history.replaceBlock(NSRange(location: location, length: 0), with: text, keeping: selection, in: textView)
+        textView.scrollRangeToVisible(NSRange(location: location, length: length))
+
+        refocus()
     }
 
     // What the new line starts with. A line that is being filled takes its cue from the nearest code above it, since it has none of its own. Otherwise the new line goes under this one.
@@ -268,11 +283,11 @@ final class EditHistory {
     // ===================================
 
     // A picker insert: applied here so it is recorded as exactly one step that never merges with typing.
-    func replaceBlock(_ range: NSRange, with text: String, in textView: UITextView) {
+    func replaceBlock(_ range: NSRange, with text: String, keeping selection: NSRange? = nil, in textView: UITextView) {
         let current = textView.text as NSString
         guard range.location >= 0, range.location + range.length <= current.length else { return }
 
-        let selectionAfter = NSRange(location: range.location + (text as NSString).length, length: 0)
+        let selectionAfter = selection ?? NSRange(location: range.location + (text as NSString).length, length: 0)
         record(
             location: range.location,
             removed: current.substring(with: range),
@@ -480,11 +495,10 @@ final class EditHistory {
         isApplying = true
         defer { isApplying = false }
 
-        guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
-              let end = textView.position(from: start, offset: range.length),
-              let textRange = textView.textRange(from: start, to: end) else { return }
+        guard range.location >= 0, range.upperBound <= textView.textStorage.length else { return }
 
-        textView.replace(textRange, withText: text)
+        // Straight into the storage, because UITextView's own replace can still turn "text" into curly quotes with smart quotes off, and the compiler rejects those.
+        textView.textStorage.replaceCharacters(in: range, with: text)
 
         let length = (textView.text as NSString).length
         let location = min(selection.location, length)

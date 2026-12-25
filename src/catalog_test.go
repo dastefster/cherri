@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Action Catalog Tests
-// v0.0.7 BUILD 2026-12-25 07:27
+// v0.0.9 BUILD 2026-12-25 10:29
 // Checks the catalog export is valid JSON, covers the standard actions, and stays consistent with Compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -10,6 +10,7 @@ package cherrilib
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -135,5 +136,231 @@ func TestCatalogThenCompile(t *testing.T) {
 	}
 	if _, err := ActionCatalog(); err != nil {
 		t.Fatalf("catalog after compile failed: %v", err)
+	}
+}
+
+func TestCatalogIsTheSameAfterACompile(t *testing.T) {
+	var before = len(loadCatalog(t).Actions)
+	if _, err := Compile("rawAction(\"is.workflow.actions.nothing\")\n", "Shortcut"); err != nil {
+		t.Fatal(err)
+	}
+	if after := len(loadCatalog(t).Actions); after != before {
+		t.Fatalf("the picker went from %d to %d actions after a compile", before, after)
+	}
+}
+
+// ===================================
+// TRIGGERS
+// ===================================
+
+func loadCatalog(t *testing.T) (parsed catalog) {
+	var document, err = ActionCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(document), &parsed); err != nil {
+		t.Fatal(err)
+	}
+
+	return
+}
+
+// Every trigger the compiler knows is offered, and nothing it doesn't.
+func TestCatalogTriggersMatchTheCompiler(t *testing.T) {
+	var parsed = loadCatalog(t)
+	var offered = map[string]bool{}
+	var ids = map[string]bool{}
+	for _, trigger := range parsed.Triggers {
+		if triggerIdentifiers[trigger.Trigger] == "" {
+			t.Errorf("%s isn't a trigger", trigger.Trigger)
+		}
+		if ids[trigger.ID] {
+			t.Errorf("%s is listed twice", trigger.ID)
+		}
+		ids[trigger.ID] = true
+		offered[trigger.Trigger] = true
+		if trigger.Title == "" || trigger.Category == "" || trigger.Example == "" || trigger.Summary == "" {
+			t.Errorf("%s is missing some of its text", trigger.ID)
+		}
+		for _, field := range trigger.Fields {
+			for _, option := range field.Options {
+				// Merchants are names, so they show as they are.
+				if option.Title == option.Value && !field.Quoted {
+					t.Errorf("%s shows the raw word %q", trigger.ID, option.Value)
+				}
+			}
+			if field.Kind == "choice" && !slices.ContainsFunc(field.Options, func(o catalogOption) bool { return o.Value == field.Default }) {
+				t.Errorf("%s starts on %q, which isn't in its menu", trigger.ID, field.Default)
+			}
+		}
+	}
+	for name := range triggerIdentifiers {
+		// These two only exist on a Mac.
+		if name != "stageManager" && name != "display" && !offered[name] {
+			t.Errorf("#trigger %s isn't offered", name)
+		}
+	}
+	for mode := range triggerFocusModes {
+		if mode != "Study" && !ids["focus."+mode] {
+			t.Errorf("the %s Focus isn't offered", mode)
+		}
+	}
+	// The examples are shown to people, so they have to work.
+	for _, trigger := range parsed.Triggers {
+		if trigger.Unavailable {
+			continue
+		}
+		if _, err := Compile(trigger.Example+"\n\nalert(\"hi\")\n", "Shortcut"); err != nil {
+			t.Errorf("%s: %v", trigger.Example, err)
+		}
+	}
+}
+
+func TestCatalogScheduleMatchesTheCompiler(t *testing.T) {
+	var schedule = loadCatalog(t).Schedule
+	var words = func(options []catalogOption) (list []string) {
+		for _, option := range options {
+			if option.Title == option.Value {
+				t.Errorf("the schedule shows the raw word %q", option.Value)
+			}
+			list = append(list, option.Value)
+		}
+		return
+	}
+	if !slices.Equal(words(schedule.Weekdays), weekdayNames) || !slices.Equal(words(schedule.Months), monthNames) || !slices.Equal(words(schedule.Positions), dayPositions) {
+		t.Error("the schedule menus don't match the compiler's words")
+	}
+	for _, word := range words(schedule.Offsets) {
+		if timeOffsets[word] == "" {
+			t.Errorf("%s isn't an offset", word)
+		}
+	}
+	for _, word := range words(schedule.Units) {
+		if repeatFrequencies[word] == 0 {
+			t.Errorf("%s isn't a repeat", word)
+		}
+	}
+	if len(schedule.Offsets) != len(timeOffsets) || len(schedule.Units) != len(repeatFrequencies) || len(schedule.DayKinds) != len(dayGroups)+len(weekdayNames) {
+		t.Error("a schedule menu is missing something")
+	}
+}
+
+// ===================================
+// FIND
+// ===================================
+
+func TestCatalogFindMatchesTheCompiler(t *testing.T) {
+	var parsed = loadCatalog(t)
+	var byName = map[string]catalogAction{}
+	for _, action := range parsed.Actions {
+		byName[action.Name] = action
+	}
+
+	for identifier, spec := range contentFilterSpecs {
+		var primary = spec.find
+		if primary == "" {
+			primary = spec.filter
+		}
+		var find = byName[primary].Find
+		if find == nil {
+			t.Errorf("%s has no filter in the catalog", primary)
+			continue
+		}
+		if spec.find != "" && (byName[spec.filter].FoldedInto != spec.find || byName[spec.filter].Find != nil) {
+			t.Errorf("%s should be listed as part of %s", spec.filter, spec.find)
+		}
+		if len(find.Fields) != len(spec.fields) || len(findMenus[identifier].fields) != len(spec.fields) {
+			t.Errorf("%s offers %d of its %d fields", primary, len(find.Fields), len(spec.fields))
+		}
+		if slices.Contains(find.FilterArguments, "") || slices.Contains(find.FindArguments, "") {
+			t.Errorf("%s has an argument the app doesn't know", primary)
+		}
+		if !slices.ContainsFunc(find.Fields, func(f catalogFindField) bool { return f.Name == find.Start }) {
+			t.Errorf("%s starts on %q, which isn't a field", primary, find.Start)
+		}
+		for _, field := range find.Fields {
+			if field.Kind == "bool" && field.Negated == "" {
+				t.Errorf("%s has no opposite for %s", primary, field.Name)
+			}
+			for _, comparison := range field.Comparisons {
+				if comparison.Title == "" {
+					t.Errorf("%s has no words for %s on %s", primary, comparison.Word, field.Name)
+				}
+			}
+		}
+		for _, name := range slices.Concat(findMenus[identifier].exactly, []string{find.Start}) {
+			if !slices.ContainsFunc(spec.fields, func(f filterField) bool { return f.name == name }) {
+				t.Errorf("%s mentions %q, which isn't a field", primary, name)
+			}
+		}
+		for _, source := range find.Sources {
+			if _, found := byName[source]; !found {
+				t.Errorf("%s takes the result of %s, which isn't an action", primary, source)
+			}
+		}
+
+		// Every sort has two orders the compiler accepts.
+		var sorts, orders []string
+		for _, param := range byName[primary].Params {
+			if strings.HasPrefix(param.Name, "sortBy") {
+				sorts = param.Values
+			}
+			if param.Name == "sortOrder" || param.Name == "orderBy" {
+				orders = param.Values
+			}
+		}
+		if len(sorts) < 2 || len(orders) < 2 {
+			t.Errorf("%s has no sort menus", primary)
+		}
+		for _, sort := range sorts {
+			if sort == "Random" {
+				continue
+			}
+			if len(find.Orders[sort]) != 2 {
+				t.Errorf("%s has no orders for %s", primary, sort)
+			}
+			for _, order := range find.Orders[sort] {
+				if !slices.Contains(orders, order) {
+					t.Errorf("%s can't sort %s by %s", primary, sort, order)
+				}
+			}
+		}
+	}
+}
+
+// ===================================
+// APPS AND NOTES
+// ===================================
+
+func TestCatalogAppsAndNotes(t *testing.T) {
+	var parsed = loadCatalog(t)
+	if len(parsed.Apps) != len(appIds) || len(parsed.Apps) == 0 {
+		t.Errorf("expected %d apps, got %d", len(appIds), len(parsed.Apps))
+	}
+	for _, app := range parsed.Apps {
+		if app.Title == app.Name || app.BundleID == "" {
+			t.Errorf("%s is missing its title or bundle ID", app.Name)
+		}
+	}
+
+	var choosers []string
+	var noted int
+	for _, action := range parsed.Actions {
+		if action.Note != "" {
+			noted++
+		}
+		for _, param := range action.Params {
+			if param.App {
+				choosers = append(choosers, action.Name)
+				break
+			}
+		}
+	}
+	if !slices.Contains(choosers, "openApp") || !slices.Contains(choosers, "quitApp") {
+		t.Errorf("expected openApp and quitApp to take an app, got %v", choosers)
+	}
+	t.Log("app choosers:", choosers)
+	if noted != len(actionNotes) {
+		t.Errorf("%d of %d notes belong to an action", noted, len(actionNotes))
 	}
 }

@@ -1,7 +1,7 @@
 // ===================================
 // Action Picker
-// v0.0.24 BUILD 2026-12-16 18:05
-// Searchable list of every Cherri action. Tapping one opens its fill-in form (or inserts it straight away if it has no parameters), swiping left quick-adds starter code, swiping right stars it as a favorite, and the info button opens its help. Favorites sit in their own gold section at the top and can be reordered. A highlighted card at the top opens the shortcut's name, color and icon editor.
+// v0.0.26 BUILD 2026-12-25 10:14
+// Searchable list of every Cherri action. Tapping one opens its fill-in form (or inserts it straight away if it has no parameters), swiping left quick-adds starter code, swiping right stars it as a favorite, and the info button opens its help. Favorites sit in their own gold section at the top and can be reordered. A highlighted card at the top opens the shortcut's name, color and icon editor, and one under it opens the automation triggers.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -17,6 +17,7 @@ struct ActionPickerView: View {
     var codeAbove: String? = nil
     let onInsert: (String) -> Void
     let onInsertValue: (String) -> Void
+    let onInsertTrigger: (String) -> Void
     let onStyle: (ShortcutStyle) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -29,6 +30,7 @@ struct ActionPickerView: View {
     @State private var editMode: EditMode = .inactive
     // The picker's copy of the source is a snapshot, so the card shows a change made from here straight away.
     @State private var styleOverride: ShortcutStyle?
+    @State private var showsAutomations = false
 
     var body: some View {
         NavigationStack {
@@ -65,6 +67,9 @@ struct ActionPickerView: View {
                 }
             }
             .searchable(text: $query, prompt: "Search actions")
+            .navigationDestination(isPresented: $showsAutomations) {
+                AutomationsView(triggers: catalog?.triggers ?? []) { present(.trigger($0)) }
+            }
             // Reordering only makes sense on the plain list, and it ends on its own once the last favorite is gone.
             .onChange(of: query) { _, _ in editMode = .inactive }
             .onChange(of: favorites.names.isEmpty) { _, empty in
@@ -81,8 +86,13 @@ struct ActionPickerView: View {
                     dismiss()
                 }
             case .form(let action):
-                ActionFormView(action: action, related: modelActions, source: source, codeAbove: codeAbove ?? source) { text in
+                ActionFormView(action: action, related: modelActions, source: source, codeAbove: codeAbove ?? source, apps: catalog?.apps ?? [], returns: catalog?.returns ?? [:]) { text in
                     onInsert(text)
+                    dismiss()
+                }
+            case .trigger(let trigger):
+                TriggerFormView(trigger: trigger, schedule: catalog?.schedule ?? CatalogSchedule(), apps: catalog?.apps ?? []) { line in
+                    onInsertTrigger(line)
                     dismiss()
                 }
             case .style:
@@ -115,9 +125,11 @@ struct ActionPickerView: View {
     private func list(for catalog: ActionCatalog) -> some View {
         let search = query.trimmingCharacters(in: .whitespaces).lowercased()
         let sections = catalog.categories.compactMap { category -> (CatalogCategory, [CatalogAction])? in
-            let matches = catalog.actions.filter { $0.category == category.id && !$0.isRetired && !ActionVariants.isAlternate($0.name) && (search.isEmpty || $0.matches(search)) }
+            let matches = catalog.actions.filter { $0.category == category.id && !$0.isRetired && $0.foldedInto == nil && !ActionVariants.isAlternate($0.name) && (search.isEmpty || $0.matches(search)) }
             return matches.isEmpty ? nil : (category, matches)
         }
+
+        let foundTriggers = search.isEmpty ? [] : catalog.triggers.filter { $0.matches(search) }
 
         // Hidden while searching so nothing shows up twice. Names the catalog no longer has stay saved but aren't listed.
         let favoriteActions = search.isEmpty
@@ -126,7 +138,20 @@ struct ActionPickerView: View {
 
         return List {
             if showsStyleCard(for: search) {
-                Section { styleCard }
+                Section {
+                    styleCard
+                    // A search lists the triggers themselves, so it doesn't need the way in.
+                    if search.isEmpty { automationsCard }
+                }
+                .listRowSeparator(.hidden)
+            }
+
+            if !foundTriggers.isEmpty {
+                Section("Automations") {
+                    ForEach(foundTriggers) { trigger in
+                        TriggerRow(trigger: trigger) { present(.trigger(trigger)) }
+                    }
+                }
             }
 
             if !favoriteActions.isEmpty {
@@ -291,7 +316,29 @@ struct ActionPickerView: View {
         .listRowBackground(Color.clear)
     }
 
+    // Right under the style card and above Favorites, so a long list of favorites never pushes it down.
+    private var automationsCard: some View {
+        Button {
+            showsAutomations = true
+        } label: {
+            AutomationsCard()
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .listRowBackground(Color.clear)
+    }
+
     private func row(for action: CatalogAction) -> some View {
+        HStack(spacing: 12) {
+            if let symbol = PickerIcons.actions[action.name] {
+                PickerIcon(symbol: symbol)
+            }
+
+            rowText(for: action)
+        }
+    }
+
+    private func rowText(for action: CatalogAction) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(action.displayName)
                 .font(.body)
@@ -304,7 +351,7 @@ struct ActionPickerView: View {
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Color.helperText)
             if let description = action.shownDescription, !description.isEmpty {
-                Text(description)
+                Text(description.withCodeWords)
                     .font(.caption)
                     .foregroundStyle(Color.helperText)
                     .lineLimit(2)
@@ -345,6 +392,9 @@ struct ActionPickerView: View {
             catalog = try await Task.detached(priority: .userInitiated) {
                 try ActionCatalog.load().addingControlFlowActions().addingVariableActions()
             }.value
+            favorites.fold(Dictionary(uniqueKeysWithValues: (catalog?.actions ?? []).compactMap { action in
+                action.foldedInto.map { (action.name, $0) }
+            }))
         } catch {
             loadError = error.localizedDescription
         }
@@ -359,6 +409,7 @@ struct ActionPickerView: View {
 private enum PickerSheet: Identifiable {
     case help(CatalogAction)
     case form(CatalogAction)
+    case trigger(CatalogTrigger)
     case style
 
     var id: String {
@@ -367,6 +418,8 @@ private enum PickerSheet: Identifiable {
             return "help-\(action.name)"
         case .form(let action):
             return "form-\(action.name)"
+        case .trigger(let trigger):
+            return "trigger-\(trigger.id)"
         case .style:
             return "style"
         }

@@ -1,7 +1,7 @@
 // ===================================
 // Action Form
-// v0.0.24 BUILD 2026-12-15 22:15
-// Fill-in form for one action: a field per parameter in plain words, a live preview of the Cherri call, and an Insert button that writes the call with nil in any skipped slot. A list slot, or any slot that can be repeated (List, Email Address, URL, ...), takes its items in rows like the Shortcuts app's List action. An action that returns something can be given a name, so later actions can use that result.
+// v0.0.27 BUILD 2026-12-25 10:42
+// Fill-in form for one action: a field per parameter in plain words, a live preview of the Cherri call, and an Insert button that writes the call with nil in any skipped slot. A list slot, or any slot that can be repeated (List, Email Address, URL, ...), takes its items in rows like the Shortcuts app's List action. Any field that can hold a variable has a menu of the ones in the code. An action that returns something can be given a name, so later actions can use that result.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -18,6 +18,10 @@ struct ActionFormView: View {
     let source: String
     // Variables only count for lines after they are set, so the menus draw from the code above the insertion point. The whole source is still used to avoid name clashes and to know what exists at all.
     let codeAbove: String
+    // Apple's apps, for the fields that take one.
+    var apps: [CatalogApp] = []
+    // What each action gives back, by name, so a number or dictionary field can leave out the variables that can't go there.
+    var returns: [String: String] = [:]
     let onInsert: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -39,7 +43,7 @@ struct ActionFormView: View {
         let taken = EditorVariables.names(in: source)
         // A loop inside a loop shouldn't reuse the outer one's counter, so the loops the cursor is inside count as taken for the new block.
         let preview = action.call(with: values, named: useAlternate ? variant?.alternate : nil, takenNames: taken + EditorVariables.loopNames(in: codeAbove), resultName: resultName)
-        let blockReason = action.blockReason(with: values, knownNames: taken)
+        let blockReason = action.blockReason(with: values, knownNames: taken + EditorVariables.loopNames(in: codeAbove))
         let warnings = action.warnings(with: values, codeAbove: codeAbove)
 
         // Cherri does not allow a second constant with the same name, so a clash is renamed and the person is told.
@@ -51,7 +55,20 @@ struct ActionFormView: View {
             Form {
                 if let description = action.description, !description.isEmpty {
                     Section {
-                        Text(description)
+                        Text(description.withCodeWords)
+                    }
+                }
+
+                if action.macOnly == true {
+                    Section {
+                        Label("Shortcuts only has this one on a Mac.", systemImage: "desktopcomputer")
+                            .font(.subheadline)
+                    }
+                }
+
+                if let note = action.note, !note.isEmpty {
+                    Section {
+                        PickYourselfNote(text: note)
                     }
                 }
 
@@ -79,23 +96,34 @@ struct ActionFormView: View {
 
                 // If has its own builder, because its fields change with the condition picked. Choose from Menu has one for its rows of items.
                 if action.isIfAction {
-                    IfBuilderSection(values: $values, variables: EditorVariables.namesInScope(of: codeAbove), codeAbove: codeAbove)
+                    IfBuilderSection(values: $values, variables: EditorVariables.namesInScope(of: codeAbove), codeAbove: codeAbove, returns: returns)
                 } else if action.isMenuAction {
-                    MenuBuilderSection(values: $values)
+                    MenuBuilderSection(values: $values, variables: EditorVariables.namesInScope(of: codeAbove))
+                } else if let find = action.find {
+                    FindBuilderSection(
+                        find: find,
+                        noun: action.findNoun,
+                        sorts: action.params.first { $0.name == "sortBy" }?.values ?? [],
+                        values: $values,
+                        variables: EditorVariables.namesInScope(of: codeAbove),
+                        codeAbove: codeAbove
+                    )
                 } else {
                 Section {
                     ForEach(action.params, id: \.name) { param in
                         ParamField(
                             param: param,
                             value: binding(for: param),
-                            variables: EditorVariables.namesInScope(of: codeAbove),
+                            variables: param.fittingVariables(in: codeAbove, returns: returns),
+                            variableStyle: action.variableStyle(for: param),
                             listEntry: param.takesTypedList
                                 ? ListEntryBindings(mode: binding(forKey: "\(param.name)#mode"), items: binding(forKey: "\(param.name)#items"))
                                 : nil,
                             repeatItems: param.isRepeatingText ? binding(forKey: "\(param.name)#items") : nil,
                             valueKind: action.isVariableAction && param.name == "value" ? valueKindBinding : nil,
                             nameChoices: action.isVariableAction && param.name == "name" ? mutableVariableNames : nil,
-                            hint: action.isControlFlowAction ? ControlFlowActions.prompt(for: param.name) : nil
+                            hint: action.isControlFlowAction ? ControlFlowActions.prompt(for: param.name) : nil,
+                            apps: param.app == true ? apps : nil
                         )
                     }
                 } header: {
@@ -227,11 +255,21 @@ struct ItemRowsEditor: View {
     @FocusState private var focusedRow: UUID?
     // Menu titles read as words, so they start with a capital. List items keep exactly what was typed.
     private let sentenceCase: Bool
+    private let placeholder: String
+    private let isAddress: Bool
+    // Nil for rows that can't hold a variable, which leaves the menu out.
+    private let variables: [String]?
+    // Set where a variable has to be the whole row instead of going into its text.
+    private let wholeValue: Bool
 
     // Rebuilt from the saved text, so switching away and back does not lose what was typed. Two empty rows to start, like a new List action.
-    init(text: Binding<String>, sentenceCase: Bool = false) {
+    init(text: Binding<String>, sentenceCase: Bool = false, placeholder: String = "Item", isAddress: Bool = false, variables: [String]? = nil, wholeValue: Bool = false) {
         _text = text
         self.sentenceCase = sentenceCase
+        self.placeholder = placeholder
+        self.isAddress = isAddress
+        self.variables = variables
+        self.wholeValue = wholeValue
         let saved = text.wrappedValue.components(separatedBy: "\n")
         _rows = State(initialValue: text.wrappedValue.isEmpty ? [ListRow(), ListRow()] : saved.map { ListRow(text: $0) })
     }
@@ -250,12 +288,19 @@ struct ItemRowsEditor: View {
                     }
                     .buttonStyle(.borderless)
 
-                    TextField("Item", text: textBinding(for: row.id))
+                    TextField(placeholder, text: textBinding(for: row.id))
+                        .keyboardType(isAddress ? .emailAddress : .default)
                         .focused($focusedRow, equals: row.id)
                         .textInputAutocapitalization(sentenceCase ? .sentences : .never)
                         .autocorrectionDisabled()
                         .submitLabel(.next)
                         .onSubmit { addRow() }
+
+                    if let variables {
+                        VariableMenu(variables: variables) { name in
+                            textBinding(for: row.id).wrappedValue = wholeValue ? name : textBinding(for: row.id).wrappedValue + "{\(name)}"
+                        }
+                    }
                 }
             }
 
@@ -302,6 +347,8 @@ private struct ParamField: View {
     let param: CatalogParam
     @Binding var value: String
     let variables: [String]
+    // How a variable is written into this field. Nil when it can't take one, or when the action writes its own statement.
+    var variableStyle: CatalogParam.VariableStyle?
     var listEntry: ListEntryBindings?
     var repeatItems: Binding<String>?
     // Set Variable and Add to Variable: whether the value is typed as text, a number or a variable, and the variables the name can be picked from.
@@ -309,6 +356,11 @@ private struct ParamField: View {
     var nameChoices: [String]?
     // Control Flow fields say what they take in their own words, because the generic hint for a variable slot would not mention plain numbers.
     var hint: String?
+    // Set for a field that takes an app, which adds the App Store search.
+    var apps: [CatalogApp]?
+    @State private var choosingApp = false
+    // Where the cursor is, so a variable lands there instead of at the end.
+    @State private var selection: TextSelection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -332,7 +384,7 @@ private struct ParamField: View {
         if let valueKind {
             valueControl(valueKind)
         } else if let repeatItems {
-            ItemRowsEditor(text: repeatItems)
+            ItemRowsEditor(text: repeatItems, variables: variableStyle == nil ? nil : variables, wholeValue: variableStyle == .bare)
         } else if let listEntry {
             listControl(listEntry)
         } else if let options = param.values, !options.isEmpty {
@@ -361,7 +413,7 @@ private struct ParamField: View {
 
     private var textControl: some View {
         HStack(spacing: 8) {
-            TextField(param.name, text: $value, prompt: Text(prompt), axis: isMultiline ? .vertical : .horizontal)
+            TextField(param.name, text: $value, selection: $selection, prompt: Text(prompt), axis: isMultiline ? .vertical : .horizontal)
                 .lineLimit(isMultiline ? 1...12 : 1...1)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(.never)
@@ -380,8 +432,25 @@ private struct ParamField: View {
                 signButton
             }
 
+            if let apps {
+                Button {
+                    choosingApp = true
+                } label: {
+                    Image(systemName: "magnifyingglass.circle")
+                        .font(.title3)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Search for an app")
+                .sheet(isPresented: $choosingApp) {
+                    AppPickerView(apps: apps, allowsSeveral: false, chosen: Binding(
+                        get: { value.isEmpty ? [] : [value] },
+                        set: { value = $0.first ?? "" }
+                    ))
+                }
+            }
+
             if showsVariableMenu {
-                variableMenu
+                VariableMenu(variables: variables, builtIns: param.takesBuiltIns ? EditorVariables.builtIns : [], onPick: add)
             }
 
             if let nameChoices, !nameChoices.isEmpty {
@@ -430,7 +499,35 @@ private struct ParamField: View {
     }
 
     private var showsVariableMenu: Bool {
-        param.type == "variable" || valueKind?.wrappedValue == "variable"
+        if param.type == "variable" || valueKind?.wrappedValue == "variable" { return true }
+        // Nothing to pick means no menu.
+        return style != nil && (param.takesBuiltIns || !variables.isEmpty)
+    }
+
+    // Set Variable says what its value is with the switch, so that decides how a variable goes in. A number takes none.
+    private var style: CatalogParam.VariableStyle? {
+        switch valueKind?.wrappedValue {
+        case nil:
+            return variableStyle
+        case "":
+            return .inText
+        case "variable":
+            return .bare
+        default:
+            return nil
+        }
+    }
+
+    // Text can hold a variable anywhere, written in braces, so it goes in at the cursor or over what's selected. Every other field is the variable and nothing else.
+    private func add(_ name: String) {
+        guard style == .inText else {
+            value = name
+            return
+        }
+
+        let added = CatalogParam.adding(name, to: value, at: selection)
+        value = added.text
+        selection = added.selection
     }
 
     // Reusing a name sets the variable again, so the ones already in the code are one tap away.
@@ -457,31 +554,9 @@ private struct ParamField: View {
         .pickerStyle(.segmented)
 
         if entry.mode.wrappedValue == "items" {
-            ItemRowsEditor(text: entry.items)
+            ItemRowsEditor(text: entry.items, variables: variables)
         } else {
             textControl
-        }
-    }
-
-    // Picking a name avoids typos and the easy-to-forget @ that mutable variables need.
-    private var variableMenu: some View {
-        Menu {
-            if !variables.isEmpty {
-                Section("In your code") {
-                    ForEach(variables, id: \.self) { name in
-                        Button(name) { value = name }
-                    }
-                }
-            }
-
-            Section("Built in") {
-                ForEach(EditorVariables.builtIns, id: \.self) { name in
-                    Button(name) { value = name }
-                }
-            }
-        } label: {
-            Image(systemName: "chevron.down.circle")
-                .font(.title3)
         }
     }
 
@@ -500,6 +575,10 @@ private struct ParamField: View {
 
         if let hint {
             return hint
+        }
+
+        if apps != nil {
+            return "Bundle ID, or search for it"
         }
 
         if let valueKind {
@@ -546,10 +625,113 @@ private struct ParamField: View {
 }
 
 // ===================================
+// VARIABLE MENU
+// ===================================
+
+// Picking a name avoids typos and the easy-to-forget @ that mutable variables need.
+struct VariableMenu: View {
+    let variables: [String]
+    var builtIns = EditorVariables.builtIns
+    // Set where the field can't be edited back by hand, like a number pad holding a variable's name.
+    var onClear: (() -> Void)?
+    let onPick: (String) -> Void
+
+    var body: some View {
+        Menu {
+            if let onClear {
+                Button("Clear", systemImage: "xmark", action: onClear)
+            }
+
+            if !variables.isEmpty {
+                Section("In your code") {
+                    ForEach(variables, id: \.self) { name in
+                        Button(name) { onPick(name) }
+                    }
+                }
+            }
+
+            if !builtIns.isEmpty {
+                Section("Built in") {
+                    ForEach(builtIns, id: \.self) { name in
+                        Button(name) { onPick(name) }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "chevron.down.circle")
+                .font(.title3)
+        }
+        // Borderless, or a row holding two of these can open the wrong one.
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Choose a variable")
+    }
+}
+
+// ===================================
+// BRACED TEXT FIELD
+// ===================================
+
+// A text field outside the parameter rows that can hold variables. Picking one writes it in braces where the cursor is.
+struct BracedTextField: View {
+    let title: String
+    let prompt: String
+    @Binding var text: String
+    let variables: [String]
+
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField(title, text: $text, selection: $selection, prompt: Text(prompt))
+
+            VariableMenu(variables: variables) { name in
+                let added = CatalogParam.adding(name, to: text, at: selection)
+                text = added.text
+                selection = added.selection
+            }
+        }
+    }
+}
+
+// ===================================
 // BUILDING THE CALL
 // ===================================
 
 extension CatalogAction {
+    // Text the compiler reads itself, so it has to be spelled out: a file to embed, a unit, an app, or a script picked by name.
+    private static let spelledOutFields: Set<String> = [
+        "embedFile.filePath", "measurement.unit", "convertMeasurement.unit", "runScriptableScript.script", "runPythonistaScript.script",
+        "hideAllApps.except", "killAllApps.except", "quitAllApps.except", "getFileFromFolder.folder",
+    ]
+
+    // The compiler writes these exactly as typed, so braces stay braces. A variable works only as the whole value, with no quotes.
+    static let wholeVariableFields: Set<String> = ["emailAddress.email", "phoneNumber.number", "newContact.phoneNumber", "newContact.emailAddress"]
+
+    // How a variable goes into one of this action's fields, or nil if it can't. Set Variable, If and the loops write their own statements and have their own menus.
+    func variableStyle(for param: CatalogParam) -> CatalogParam.VariableStyle? {
+        guard !isVariableAction, !isControlFlowAction, !Self.spelledOutFields.contains("\(name).\(param.name)") else { return nil }
+        return Self.wholeVariableFields.contains("\(name).\(param.name)") ? .bare : param.variableStyle
+    }
+
+    // Why a field that takes a variable whole can't be written yet.
+    func wholeVariableReason(with entered: [String: String], knownNames: [String]) -> String? {
+        for param in params where Self.wholeVariableFields.contains("\(name).\(param.name)") {
+            let key = param.isRepeatingText ? "\(param.name)#items" : param.name
+            let values = CatalogParam.listItems(from: entered[key] ?? "")
+            let title = param.name.spacedFromCamelCase
+
+            if values.contains(where: { $0.contains("{") }) {
+                return "\(title) can't have a variable inside other text. Pick the variable on its own."
+            }
+            // With rows, the compiler takes one variable, and only when it's the only thing there.
+            if values.count > 1, values.contains(where: { knownNames.contains($0) || EditorVariables.builtIns.contains($0) }) {
+                return "\(title) takes one variable on its own. Remove the other rows, or type them all."
+            }
+        }
+
+        return nil
+    }
+
     // Skipped optional slots become nil and trailing empty ones are dropped, because Cherri arguments are positional.
     func call(with entered: [String: String], named override: String? = nil, takenNames: [String] = [], resultName: String = "") -> (text: String, placeholders: Int) {
         // Set Variable and Add to Variable are Cherri syntax, not calls, so they write their own statement.
@@ -559,6 +741,15 @@ extension CatalogAction {
 
         // Repeat and Repeat with Each are blocks, so they write a whole block with the cursor marked inside it.
         if let statement = controlFlowStatement(with: entered, takenNames: takenNames) {
+            return statement
+        }
+
+        // A Find action's call ends in a 'where' clause, which its own form writes.
+        if let find {
+            var statement = find.statement(with: entered, takenNames: takenNames)
+            if let variable = Self.resultVariable(from: resultName, avoiding: takenNames) {
+                statement.text = "const \(variable) = " + statement.text
+            }
             return statement
         }
 
@@ -583,6 +774,16 @@ extension CatalogAction {
             return (param, raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : raw, items)
         }
 
+        // How one value of a slot is written.
+        func written(_ param: CatalogParam, _ raw: String) -> String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if Self.wholeVariableFields.contains("\(name).\(param.name)"), takenNames.contains(trimmed) || EditorVariables.builtIns.contains(trimmed) {
+                return trimmed
+            }
+
+            return param.encoded(raw)
+        }
+
         var last = -1
         for (index, entry) in entries.enumerated() where entry.raw != nil || !entry.items.isEmpty || !entry.param.isOptional {
             last = index
@@ -592,10 +793,10 @@ extension CatalogAction {
         let args = entries.prefix(last + 1).flatMap { entry -> [String] in
             // A repeating slot writes one argument per row.
             if !entry.items.isEmpty {
-                return entry.items.map { entry.param.encoded($0) }
+                return entry.items.map { written(entry.param, $0) }
             }
             if let raw = entry.raw {
-                return [entry.param.encoded(raw)]
+                return [written(entry.param, raw)]
             }
             if entry.param.isOptional {
                 return ["nil"]
@@ -611,6 +812,11 @@ extension CatalogAction {
         }
 
         return ((preamble + [call]).joined(separator: "\n"), placeholders)
+    }
+
+    // What a Find action finds, in lowercase, like "calendar events".
+    var findNoun: String {
+        displayName.replacingOccurrences(of: "Find ", with: "").replacingOccurrences(of: "Filter ", with: "").lowercased()
     }
 
     // The compiler leaves most of its own actions without a declared return type (List is one), so the catalog cannot say which actions give something back. Offering the field everywhere is harmless because it is optional.
@@ -645,6 +851,74 @@ extension CatalogAction {
 }
 
 extension CatalogParam {
+    enum VariableStyle {
+        // The variable is the whole value, like @count.
+        case bare
+        // The variable sits in quoted text, like "Hello {@name}".
+        case inText
+    }
+
+    // How a variable is written into this field, or nil if it can't take one. The compiler refuses variables in literal fields, and options and apps are picked from their own menus.
+    var variableStyle: VariableStyle? {
+        guard literal != true, app != true, values?.isEmpty ?? true else { return nil }
+
+        switch type {
+        case "variable", "number", "float", "dictionary":
+            return .bare
+        case "text":
+            return .inText
+        default:
+            return nil
+        }
+    }
+
+    // Puts a variable into text at the cursor, or over what's selected, and says where the cursor is afterwards. A selection can be left over from text that has changed since, so it only counts if it still points inside this text.
+    static func adding(_ name: String, to value: String, at selection: TextSelection?) -> (text: String, selection: TextSelection) {
+        var spot = value.endIndex..<value.endIndex
+
+        if case .selection(let range)? = selection?.indices, range.upperBound <= value.endIndex,
+           let start = String.Index(range.lowerBound, within: value), let end = String.Index(range.upperBound, within: value) {
+            spot = start..<end
+        }
+
+        let (text, cursor) = inserting(name, into: value, at: spot)
+        return (text, TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: cursor)))
+    }
+
+    // Puts a variable into text in braces and says where the cursor goes after it. A variable already there counts as one piece: a cursor inside it moves past it, and a selection that touches it takes all of it.
+    static func inserting(_ name: String, into text: String, at spot: Range<String.Index>) -> (text: String, cursor: Int) {
+        var spot = spot
+        for piece in text.ranges(of: /\{[^{}]*\}/) {
+            let startsInside = piece.lowerBound < spot.lowerBound && spot.lowerBound < piece.upperBound
+            let endsInside = piece.lowerBound < spot.upperBound && spot.upperBound < piece.upperBound
+
+            if spot.isEmpty {
+                if startsInside { spot = piece.upperBound..<piece.upperBound }
+            } else if startsInside || endsInside {
+                spot = min(spot.lowerBound, piece.lowerBound)..<max(spot.upperBound, piece.upperBound)
+            }
+        }
+
+        let before = String(text[..<spot.lowerBound]) + "{\(name)}"
+        return (before + String(text[spot.upperBound...]), before.count)
+    }
+
+    // The compiler counts the built-ins as text and dates, so a number or dictionary field refuses them.
+    var takesBuiltIns: Bool {
+        !["number", "float", "dictionary"].contains(type)
+    }
+
+    // The variables above the cursor that this field can hold. Anything turns into text, but a number field won't compile with a list in it.
+    func fittingVariables(in codeAbove: String, returns: [String: String]) -> [String] {
+        let names = EditorVariables.namesInScope(of: codeAbove)
+        guard ["number", "float", "dictionary"].contains(type) else { return names }
+
+        return names.filter { name in
+            guard let held = EditorVariables.heldType(of: name, in: codeAbove, returns: returns) else { return true }
+            return held == type || (held == "number" && type == "float") || (held == "float" && type == "number")
+        }
+    }
+
     // How a typed value is written in Cherri: text and options in quotes, numbers, booleans and variables as typed.
     func encoded(_ raw: String) -> String {
         if let values, !values.isEmpty {
@@ -672,7 +946,7 @@ extension CatalogParam {
     }
 
     // Blank rows are dropped, because an empty entry is never what someone meant.
-    static func listItems(from text: String) -> [String] {
+    nonisolated static func listItems(from text: String) -> [String] {
         text
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }

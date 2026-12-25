@@ -1,6 +1,6 @@
 // ===================================
 // Favorites
-// v0.0.2 BUILD 2026-11-18 19:01
+// v0.0.3 BUILD 2026-12-25 09:16
 // Remembers which actions are starred and in what order. Saved by action name in its own small file with one backup copy, so a catalog update can never touch it.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -103,6 +103,18 @@ final class FavoritesStore: ObservableObject {
             names.append(name)
         }
         storage.save(names)
+    }
+
+    // An action that's now listed as part of another one keeps its star, on the entry that stands for it.
+    func fold(_ entries: [String: String]) {
+        var kept: [String] = []
+        for name in names.map({ entries[$0] ?? $0 }) where !kept.contains(name) {
+            kept.append(name)
+        }
+
+        guard kept != names else { return }
+        names = kept
+        storage.save(kept)
     }
 
     // The picker moves what it shows, which can leave out names the catalog no longer has. Those stay saved, after the visible ones.

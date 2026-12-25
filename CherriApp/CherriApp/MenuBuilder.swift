@@ -1,6 +1,6 @@
 // ===================================
 // Menu Builder
-// v0.0.1 BUILD 2026-11-29 17:38
+// v0.0.2 BUILD 2026-12-25 10:42
 // The Choose from Menu form and the Cherri it writes: a prompt, then one row per menu item. In Cherri a menu is a block (menu "Pick one" { item "One": ... }), so the whole block is written with the cursor inside the first item. The other items start empty, ready to be filled the same way.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -59,10 +59,11 @@ extension CatalogAction {
 
 struct MenuBuilderSection: View {
     @Binding var values: [String: String]
+    let variables: [String]
 
     var body: some View {
         Section {
-            TextField("Prompt", text: binding("menu.prompt"), prompt: Text("Choose"))
+            BracedTextField(title: "Prompt", prompt: "Choose", text: binding("menu.prompt"), variables: variables)
                 .autocorrectionDisabled()
         } header: {
             Text("Prompt")
@@ -72,12 +73,12 @@ struct MenuBuilderSection: View {
         }
 
         Section {
-            ItemRowsEditor(text: binding("menu.items"), sentenceCase: true)
+            ItemRowsEditor(text: binding("menu.items"), sentenceCase: true, variables: variables)
                 .padding(.vertical, 2)
         } header: {
             Text("Menu items")
         } footer: {
-            Text("Each item gets its own empty block for the actions to run when it is picked. To use a variable as an item's title, type it in braces, like {@name}.")
+            Text("Each item gets its own empty block for the actions to run when it is picked. The prompt and the titles can hold variables, picked with the arrow beside them.")
                 .foregroundStyle(Color.helperText)
         }
     }

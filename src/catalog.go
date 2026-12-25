@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Action Catalog
-// v0.0.5 BUILD 2026-12-25 07:27
+// v0.0.7 BUILD 2026-12-25 10:29
 // Exports every standard Cherri action as JSON so the app can build its action picker and parameter help.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -28,6 +28,8 @@ type catalogParam struct {
 	Repeats  bool     `json:"repeats,omitempty"`
 	Qty      bool     `json:"qty,omitempty"`
 	Default  string   `json:"default,omitempty"`
+	// App says that this takes an app, so the form can offer the App Store search.
+	App bool `json:"app,omitempty"`
 }
 
 type catalogAction struct {
@@ -45,6 +47,11 @@ type catalogAction struct {
 	NonMacOnly  bool           `json:"nonMacOnly,omitempty"`
 	MinVersion  float64        `json:"minVersion,omitempty"`
 	MaxVersion  float64        `json:"maxVersion,omitempty"`
+	// Note is what the person has to pick or set up themselves, because code can't.
+	Note string `json:"note,omitempty"`
+	// Find describes the filter of a Find action, and FoldedInto names the action a Filter action is listed under.
+	Find       *catalogFind `json:"find,omitempty"`
+	FoldedInto string       `json:"foldedInto,omitempty"`
 }
 
 type catalogCategory struct {
@@ -56,6 +63,9 @@ type catalog struct {
 	CompilerVersion string            `json:"compilerVersion"`
 	Categories      []catalogCategory `json:"categories"`
 	Actions         []catalogAction   `json:"actions"`
+	Triggers        []catalogTrigger  `json:"triggers"`
+	Schedule        catalogSchedule   `json:"schedule"`
+	Apps            []catalogApp      `json:"apps"`
 }
 
 // ===================================
@@ -148,8 +158,8 @@ func categoriesFromFiles() map[string]string {
 // HIDDEN VALUES AND ACTIONS
 // ===================================
 
-// Actions the compiler still accepts so older code keeps working, but the picker shouldn't offer.
-var hiddenActions = []string{"findEmail", "findMessage"}
+// Actions the compiler still accepts so older code keeps working, but the picker shouldn't offer. rawAction only exists once something has been compiled, so without this it would come and go.
+var hiddenActions = []string{"findEmail", "findMessage", "rawAction"}
 
 // Names the compiler still accepts so older code keeps working, but the picker shouldn't offer.
 var hiddenEnumValues = map[string][]string{
@@ -162,6 +172,36 @@ func offeredValues(enum string) []string {
 	return slices.DeleteFunc(slices.Clone(getEnum(enum)), func(value string) bool {
 		return slices.Contains(hiddenEnumValues[enum], value)
 	})
+}
+
+// ===================================
+// NOTES
+// ===================================
+
+const focusNote = "The Focus has to be set up in Settings, under Focus. Cherri can't check that for you."
+const playlistNote = "Cherri can't see your playlists, so type the name exactly as it shows in Music."
+const albumNote = "Cherri can't see your albums, so type the name exactly as it shows in Photos."
+const shortcutNote = "Cherri can't see your other shortcuts, so type the name exactly as it shows in Shortcuts."
+
+// Most actions that leave something to pick say so in their own description. These are the rest.
+var actionNotes = map[string]string{
+	"playMusic":       "Pick the music in Shortcuts after you export, or pass it in from another action.",
+	"setFocusMode":    focusNote,
+	"toggleFocusMode": focusNote,
+	"turnFocusOff":    focusNote,
+	"addToPlaylist":   playlistNote,
+	"savePhoto":       albumNote,
+	"removeFromAlbum": albumNote,
+	"run":             shortcutNote,
+	"openShortcut":    shortcutNote,
+}
+
+// macActions are the ones Shortcuts only has on a Mac, though the compiler doesn't say so.
+var macActions = []string{"hideApp", "hideAllApps", "quitApp", "quitAllApps", "killApp", "killAllApps"}
+
+// takesApp reports whether a parameter names an app.
+func takesApp(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), "appid")
 }
 
 // ===================================
@@ -214,6 +254,7 @@ func ActionCatalog() (result string, err error) {
 				Literal:  param.literal,
 				Repeats:  param.infinite,
 				Qty:      param.qty,
+				App:      takesApp(param.name),
 			}
 			if param.enum != "" {
 				entry.Type = param.enum
@@ -225,9 +266,17 @@ func ActionCatalog() (result string, err error) {
 			params = append(params, entry)
 		}
 
+		var identifier = fullIdentifier(name, def)
+		var folded = foldedInto(name, identifier)
+		var find = findCatalog(identifier)
+		// Only the action that's listed carries the filter, and only if it's one of the spec's two calls.
+		if find != nil && (folded != "" || (name != find.Find && name != find.Filter)) {
+			find = nil
+		}
+
 		list = append(list, catalogAction{
 			Name:        name,
-			Identifier:  fullIdentifier(name, def),
+			Identifier:  identifier,
 			Title:       def.doc.title,
 			Description: def.doc.description,
 			Warning:     def.doc.warning,
@@ -235,10 +284,13 @@ func ActionCatalog() (result string, err error) {
 			Subcategory: def.doc.subcategory,
 			Params:      params,
 			Returns:     string(def.outputType),
-			MacOnly:     def.macOnly,
+			MacOnly:     def.macOnly || slices.Contains(macActions, name),
 			NonMacOnly:  def.nonMacOnly,
 			MinVersion:  def.minVersion,
 			MaxVersion:  def.maxVersion,
+			Note:        actionNotes[name],
+			Find:        find,
+			FoldedInto:  folded,
 		})
 	}
 
@@ -255,7 +307,14 @@ func ActionCatalog() (result string, err error) {
 	}
 	sort.Slice(categories, func(i, j int) bool { return categories[i].Title < categories[j].Title })
 
-	var encoded, jsonErr = json.Marshal(catalog{CompilerVersion: version, Categories: categories, Actions: list})
+	var encoded, jsonErr = json.Marshal(catalog{
+		CompilerVersion: version,
+		Categories:      categories,
+		Actions:         list,
+		Triggers:        triggerCatalog(),
+		Schedule:        scheduleOptions(),
+		Apps:            shortNameApps(),
+	})
 	if jsonErr != nil {
 		return "", jsonErr
 	}

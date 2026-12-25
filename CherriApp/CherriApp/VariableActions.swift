@@ -1,6 +1,6 @@
 // ===================================
 // Variable Actions
-// v0.0.4 BUILD 2026-11-29 17:20
+// v0.0.6 BUILD 2026-12-25 10:45
 // Set Variable and Add to Variable for the action picker. In Cherri these are not actions you call but syntax (@name = value and @name += value), so the compiler's catalog does not list them. These hand-made entries sit in their own Variables section, appear in the picker, search and forms like any other action, and write the syntax.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -94,11 +94,10 @@ nonisolated enum VariableActions {
 extension ActionCatalog {
     // The Variables section goes first, because Set Variable is one of the most used actions in Shortcuts.
     nonisolated func addingVariableActions() -> ActionCatalog {
-        ActionCatalog(
-            compilerVersion: compilerVersion,
-            categories: [VariableActions.category] + categories,
-            actions: VariableActions.actions + actions
-        )
+        var catalog = self
+        catalog.categories = [VariableActions.category] + categories
+        catalog.actions = VariableActions.actions + actions
+        return catalog
     }
 }
 
@@ -118,6 +117,9 @@ extension CatalogAction {
 
     // Cherri cannot compile text added to a variable that is set nowhere in the code, because it has nothing to tell it what kind of variable to add to. Stopping it here means the error never shows up later. A variable set only further down still compiles, so that is not blocked. An empty name is not blocked either, since it gets an editable placeholder.
     func blockReason(with entered: [String: String], knownNames: [String]) -> String? {
+        if let find { return find.blockReason(with: entered) }
+        if let reason = wholeVariableReason(with: entered, knownNames: knownNames) { return reason }
+
         guard name == VariableActions.addName else { return nil }
         guard (entered["value#kind"] ?? "").isEmpty else { return nil }
 

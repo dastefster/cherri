@@ -1,6 +1,6 @@
 // ===================================
 // Action Help
-// v0.0.8 BUILD 2026-12-16 18:05
+// v0.0.10 BUILD 2026-12-25 10:14
 // Help sheet for one action: how to call it, what each parameter expects, defaults, and allowed values. Tapping an allowed value inserts it, quoted, at the editor cursor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -26,11 +26,14 @@ struct ActionHelpView: View {
                         .textSelection(.enabled)
 
                     if let description = action.shownDescription, !description.isEmpty {
-                        Text(description)
+                        Text(description.withCodeWords)
                     }
                     if let warning = action.warning, !warning.isEmpty {
                         Label(warning, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(action.isDeprecated ? .red : .orange)
+                    }
+                    if let note = action.note, !note.isEmpty {
+                        PickYourselfNote(text: note)
                     }
                     if let returns = action.returns, !returns.isEmpty {
                         LabeledContent("Returns", value: returns)
@@ -43,6 +46,10 @@ struct ActionHelpView: View {
                             Text(note)
                         }
                     }
+                }
+
+                if let find = action.find {
+                    FindHelpSection(find: find)
                 }
 
                 Section {
@@ -76,6 +83,58 @@ struct ActionHelpView: View {
                 }
             }
         }
+    }
+}
+
+// ===================================
+// FILTER
+// ===================================
+
+// Everything a 'where' clause can say about this action, written the way it goes in the code.
+private struct FindHelpSection: View {
+    let find: CatalogFind
+
+    var body: some View {
+        Section {
+            Text(example)
+                .font(.system(.footnote, design: .monospaced))
+                .textSelection(.enabled)
+
+            ForEach(find.fields) { field in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\"\(field.name)\"")
+                        .font(.system(.subheadline, design: .monospaced).bold())
+                    Text(field.kind == "bool" ? "== true or == false" : field.comparisons.map(\.word).joined(separator: "  "))
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(Color.helperText)
+                    if let units = field.comparisons.compactMap(\.units).first {
+                        Text("Units: " + units.joined(separator: ", "))
+                            .font(.footnote)
+                            .foregroundStyle(Color.helperText)
+                    }
+                    if let choices = field.choices ?? field.suggestions {
+                        Text("Choices: " + choices.joined(separator: ", "))
+                            .font(.footnote)
+                            .foregroundStyle(Color.helperText)
+                    }
+                    if let note = field.note, !note.isEmpty {
+                        Text(note)
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("Filter with where")
+        } footer: {
+            Text("Join comparisons with && to need all of them, or || for any of them.")
+        }
+    }
+
+    // A real line from the form's own starting point, so it always matches what Insert would write.
+    private var example: String {
+        find.statement(with: find.required == nil ? [FindKeys.count: "1", FindKeys.row(0, "v"): "Example"] : [:]).text
     }
 }
 
