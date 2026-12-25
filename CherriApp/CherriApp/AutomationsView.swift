@@ -1,6 +1,6 @@
 // ===================================
 // Automations
-// v0.0.1 BUILD 2026-12-25 09:14
+// v0.0.3 BUILD 2026-12-25 12:38
 // The action picker's Automations screen: every trigger under the same headings Shortcuts uses, each with its icon. Tapping one opens a form with its menus and a live preview of the #trigger line it adds to the top of the code.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -176,7 +176,7 @@ struct TriggerFormView: View {
                                 Text(blockReason)
                                     .foregroundStyle(.red)
                             }
-                            Text("This goes at the top of your code. Shortcuts adds every automation switched off, so turn it on there after you export.")
+                            Text("This goes at the top of your code. Add at least one action too, because Shortcuts can't run a trigger by itself. It adds every automation switched off, so turn it on there after you export.")
                                 .foregroundStyle(Color.helperText)
                         }
                     }

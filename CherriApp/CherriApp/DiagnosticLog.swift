@@ -1,6 +1,6 @@
 // ===================================
 // Diagnostic Log
-// v0.0.5 BUILD 2026-12-21 16:26
+// v0.0.6 BUILD 2026-12-25 12:43
 // The app's own rolling developer log: what Compile, Export, signing, Import and the Shortcuts actions did, with timings, sizes and error text, and, for the Make Shortcut action, the code it was given, kept as a separate detail that only goes into a report or a copy when the person asks for it (Include my code, Copy Log with Code). Kept on the device in the shared App Group, trimmed to the last 500 lines and 24 hours, and read only by the Diagnostic Log screen and the report sheet. It is separate from the Shortcut Log (IntentLogStore), which belongs to the person's own shortcuts.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -135,8 +135,9 @@ nonisolated enum DiagnosticLog {
     }
 
     private static func redact(_ text: String) -> String {
+        // The share link, the record address Import asks for (which carries the same ID), and the one-off download address.
         text.replacingOccurrences(
-            of: #"https://(?:www\.)?icloud\.com/shortcuts/[A-Za-z0-9]+"#,
+            of: #"https://(?:www\.)?icloud\.com/shortcuts/(?:api/records/)?[A-Za-z0-9-]+|https://[A-Za-z0-9.-]*icloud-content\.com/[^\s"']+"#,
             with: "<iCloud link>",
             options: .regularExpression
         )

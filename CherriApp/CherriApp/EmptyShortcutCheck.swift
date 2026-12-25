@@ -1,6 +1,6 @@
 // ===================================
 // Empty Shortcut Check
-// v0.0.2 BUILD 2026-12-21 13:05
+// v0.0.4 BUILD 2026-12-25 12:38
 // Spots a compile that produced a shortcut with no actions, and explains why using the model's own MISSING comments, so an empty file is never handed back as a success. Also counts automation triggers so the app can warn that Shortcuts switches them off on import.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -11,7 +11,7 @@ import Foundation
 // CHECK
 // ===================================
 
-// Cherri drops comments when it compiles, so code made only of "// MISSING: ..." lines (what the AI writes when a request can't be done) compiles without error into a shortcut with nothing in it. Shortcuts also won't keep a shortcut that has a trigger and no actions.
+// Cherri drops comments when it compiles, so code made only of "// MISSING: ..." lines (what the AI writes when a request can't be done) compiles without error into a shortcut with nothing in it. Shortcuts also can't run a shortcut that has a trigger and no actions.
 nonisolated enum EmptyShortcutCheck {
 
     // ===================================
@@ -60,6 +60,9 @@ nonisolated enum EmptyShortcutCheck {
     // What the person sees when there is nothing to build.
     static func message(for code: String) -> String {
         let notes = missingNotes(in: code)
+        if notes.isEmpty, code.split(separator: "\n").contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("#trigger") }) {
+            return "Your automation needs at least one action under its #trigger line. Shortcuts can't run a trigger by itself. Add any action, even a comment, and try again."
+        }
         if notes.isEmpty {
             return "This code compiles to a shortcut with no actions, so there is nothing to build."
         }

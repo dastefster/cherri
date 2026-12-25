@@ -537,6 +537,10 @@ struct EmptyShortcutCheckTests {
         #expect(EmptyShortcutCheck.missingNotes(in: "// just a note\nalert(\"hi\")").isEmpty)
         #expect(EmptyShortcutCheck.message(for: "// just a note").contains("no actions"))
     }
+
+    @Test func aLoneTriggerSaysToAddAnAction() {
+        #expect(EmptyShortcutCheck.message(for: "#trigger charging both\n").contains("at least one action"))
+    }
 }
 
 // ===================================
@@ -591,6 +595,14 @@ struct DiagnosticLogDetailTests {
         let linked = DiagnosticLog.cleanDetail("url(\"https://www.icloud.com/shortcuts/abc123\")")
         #expect(linked.contains("<iCloud link>"))
         #expect(!linked.contains("abc123"))
+    }
+
+    @Test func importErrorAddressesLoseTheShortcutID() {
+        let record = DiagnosticLog.cleanDetail("HTTP 500 fetching from https://www.icloud.com/shortcuts/api/records/abc123def.")
+        #expect(!record.contains("abc123def"))
+        let download = DiagnosticLog.cleanDetail("from https://cvws.icloud-content.com/B/secretpart?x=1 failed")
+        #expect(!download.contains("secretpart"))
+        #expect(download.hasSuffix(" failed"))
     }
 
     // Go thinks an iPhone is on UTC, so a typed date in a where filter once landed hours off.

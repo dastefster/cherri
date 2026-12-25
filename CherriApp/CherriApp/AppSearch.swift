@@ -1,6 +1,6 @@
 // ===================================
 // App Search
-// v0.0.2 BUILD 2026-12-25 11:57
+// v0.0.3 BUILD 2026-12-25 12:22
 // Finds apps by name through Apple's App Store search and hands back their bundle IDs, which is how Shortcuts and Cherri name an app. An app can't see what else is installed on an iPhone, so this lists the whole store and says so.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -89,7 +89,7 @@ struct AppPickerView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("This searches the whole App Store. Cherri can't see which apps you have, so pick ones that are on your phone.", systemImage: "info.circle")
+                    Label("This searches the whole App Store. Cherri can't see which apps you have, and one that isn't installed shows up blank in Shortcuts and won't work.", systemImage: "info.circle")
                         .font(.footnote)
                         .foregroundStyle(Color.helperText)
                 }
