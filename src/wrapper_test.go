@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.49 BUILD 2026-12-25 14:46
+// v0.0.50 BUILD 2026-12-25 17:49
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -1691,6 +1691,8 @@ func TestModifiersDoTheirMath(t *testing.T) {
 		{"@s = \"a\"\n@s += 5\n", "gettext setvariable gettext setvariable"},
 		{"@s = \"a\"\n@b = \"c\"\n@s += @b\n", "gettext setvariable gettext setvariable gettext setvariable"},
 		{"@b = \"x\"\n@l: array\n@l += @b\n", "gettext setvariable appendvariable"},
+		{"#include 'actions/device'\n@s = \"a\"\n@s += getBatteryLevel()\n@s += getBatteryLevel()\n", "gettext setvariable getbatterylevel gettext setvariable getbatterylevel gettext setvariable"},
+		{"@l: array\n@l += [1, 2]\n", "list appendvariable"},
 	}
 	for _, each := range cases {
 		if got := actionSteps(t, mustCompile(t, each.source)); got != each.steps {
@@ -1698,8 +1700,79 @@ func TestModifiersDoTheirMath(t *testing.T) {
 		}
 	}
 
-	if _, err := Compile("@t = 1\n@t -= \"x\"\n", "Example"); err == nil {
-		t.Error("taking text away from a number should be an error")
+	for _, source := range []string{"@t = 1\n@t -= \"x\"\n", "@t = 1\n@t += [1]\n", "@l: array\n@l -= 1\n", "@l: array\n@l += qty(1, \"min\")\n"} {
+		if _, err := Compile(source, "Example"); err == nil {
+			t.Errorf("%q should be an error", source)
+		}
+	}
+
+	// The right side has to point at the action's output. It used to name a variable that doesn't exist.
+	var compiled = string(mustCompile(t, "#include 'actions/device'\n@t = 0\n@t += getBatteryLevel()\n"))
+	if !strings.Contains(strings.Join(strings.Fields(compiled), ""), "<key>OutputName</key><string>t_operand</string><key>OutputUUID</key>") {
+		t.Error("the operand doesn't point at the action's output")
+	}
+}
+
+// ===================================
+// CALCULATIONS AND CONDITIONS
+// ===================================
+
+// A calculation used to lose everything after a variable with a type, the key of a dictionary value, and choked on a
+// comment at the end of its line.
+func TestCalculationsKeepEverything(t *testing.T) {
+	const start = "@n = 4\n@d = {\"k\": 2}\n"
+	const before = "number setvariable dictionary setvariable "
+	for _, each := range []struct{ line, steps, imported string }{
+		{"@t = @n.number + 1", "math+ setvariable", "@t = @n.number + 1"},
+		{"@t = @n + @n.number", "math+ setvariable", "@t = @n + @n.number"},
+		{"@t = 1 + @d['k']", "math+ setvariable", "@t = 1 + @d['k']"},
+		{"@t = @n + 1 // one more", "math+ setvariable", "@t = @n + 1"},
+		{"@t = @n // plus + nothing", "setvariable", "@t = @n"},
+		{"@t = @n + 1000000", "math+ setvariable", "@t = @n + 1000000"},
+		{"@t = -2 - 1", "math- setvariable", "@t = -2 - 1"},
+		{"@t = -5 % 2", "calculateexpression setvariable", "@t = -5 % 2"},
+		{"@t = (1 + 2)", "calculateexpression setvariable", "@t = (1 + 2)"},
+		{"@t = -2", "number setvariable", "@t = -2"},
+	} {
+		var compiled = mustCompile(t, start+each.line+"\nshow(\"end\")\n")
+		if want, got := before+each.steps+" showresult", actionSteps(t, compiled); got != want {
+			t.Errorf("%q\n got %s\nwant %s", each.line, got, want)
+		}
+		var imported, err = Decompile(compiled, "Shortcut")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(imported, each.imported+"\n") {
+			t.Errorf("%q came back as\n%s", each.line, imported)
+		}
+	}
+}
+
+// Importing an If lost the second number of "is between", every date comparison, and Shortcuts' own variables, like
+// Current Date and Clipboard.
+func TestImportKeepsConditions(t *testing.T) {
+	const start = "@n = 4\nconst a = date(\"October 5, 2026\")\nconst b = date(\"October 9, 2026\")\n"
+	for _, condition := range []string{
+		"@n <> 1 5", "@n > 2 && @n <> -1 5.5", "CurrentDate > a", "CurrentDate <> a b", "a < CurrentDate",
+		"CurrentDate > qty(3, \"days\")", "CurrentDate isToday", "Clipboard contains \"x\"",
+		"Device['Current Appearance'] == \"Dark\"", "!ShortcutInput",
+	} {
+		var source = start + "\nif " + condition + " {\n\tshow(\"yes\")\n}\n"
+		var imported, err = Decompile(mustCompile(t, source), "Shortcut")
+		if err != nil {
+			t.Errorf("%s: %v", condition, err)
+			continue
+		}
+		if !strings.Contains(imported, "if "+condition+" {\n") {
+			t.Errorf("%s came back as\n%s", condition, imported)
+		}
+	}
+
+	for _, line := range []string{"@x = CurrentDate", "@x = Clipboard", "@x = Device", "@x = Clipboard.number", "@x = ShortcutInput.text"} {
+		var imported, err = Decompile(mustCompile(t, line+"\n"), "Shortcut")
+		if err != nil || !strings.Contains(imported, line+"\n") {
+			t.Errorf("%s came back as\n%s%v", line, imported, err)
+		}
 	}
 }
 
