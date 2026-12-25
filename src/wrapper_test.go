@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.38 BUILD 2026-12-25 04:07
+// v0.0.41 BUILD 2026-12-25 04:50
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -1149,6 +1149,49 @@ func TestCalendarSortOrderWords(t *testing.T) {
 	mustCompile(t, imported)
 }
 
+func TestFindRemindersWhere(t *testing.T) {
+	var lines = []string{
+		`findReminders()`,
+		`findReminders("Due Date", "Latest First") where "List" == "Groceries" || "List" != "Work"`,
+		`findReminders("Last Modified Date", "Latest First") where "Title" == "a" && "Notes" contains "b" && "URL" == "example.com"`,
+		`findReminders("Priority", "Descending", 3) where "Priority" == "Medium" && "Due Date" <> "2026-12-25 04:26" "2026-12-31 04:26"`,
+		`findReminders("Date Created", "Oldest First") where "Completion Date" inTheLast 2 weeks && "Tags" !contains "c"`,
+		`findReminders("Random") where "Is Completed" == false && "Is Flagged" == true && "Has Subtasks" == true && "Has Alarms" == false`,
+		`findReminders("File Path", "Z to A")`,
+		`findReminders() where "Due Date" inTheNext 3 hours && "Due Date" inTheLast 30 minutes`,
+		`findReminders() where "Date Created" inTheLast 30 seconds && "Last Modified Date" inTheLast 2 hours`,
+	}
+	var source = "#include 'actions/calendar'\n"
+	for i, line := range lines {
+		source += fmt.Sprintf("const found%d = %s\n", i, line)
+	}
+	source += "const narrowed = filterReminders(found0, \"List\", \"Ascending\")\n"
+
+	var imported, err = Decompile(mustCompile(t, source), "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range append(lines, `"List", "Ascending")`) {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+}
+
+// An order stored with no sort does nothing, so it isn't written.
+func TestImportDropsALeftoverSortOrder(t *testing.T) {
+	var source = `rawAction("is.workflow.actions.filter.reminders", {"WFContentItemSortOrder": "Z to A"})`
+	var imported, err = Decompile(mustCompile(t, source+"\n"), "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(imported, "findReminders()") {
+		t.Fatalf("expected a plain findReminders():\n%s", imported)
+	}
+	mustCompile(t, imported)
+}
+
 // Shortcuts stores nothing for an untouched action, but it still only looks at the next 7 days.
 func TestImportWritesTheHiddenCalendarRange(t *testing.T) {
 	var imported, err = Decompile(mustCompile(t, "rawAction(\"is.workflow.actions.filter.calendarevents\")\n"), "Shortcut")
@@ -1200,6 +1243,11 @@ func TestWhereMistakesAreReported(t *testing.T) {
 		`findCalendarEvents() where "Start Date" isToday && "My Status" == "Maybe"`:                               "Choose one of: Accepted",
 		`findCalendarEvents() where "Start Date" isToday && "Is Not All Day" == true`:                             "\"Is All Day\" == false",
 		`findCalendarEvents() where "Start Date" isToday && "Duration" > 2 weeks`:                                 "Expected a unit (seconds",
+		`findReminders() where "Is Not Completed" == true`:                                                        "\"Is Completed\" == false",
+		`findReminders() where "Due Date" inTheNext 30 seconds`:                                                   "Expected a unit (minutes",
+		`findReminders() where "Completion Date" inTheNext 2 hours`:                                               "Expected a unit (days",
+		`findReminders() where "Tags" == "a"`:                                                                     "doesn't work with",
+		`findReminders() where "Priority" == "Urgent"`:                                                            "Choose one of: None",
 	} {
 		var _, err = Compile("#include 'actions/contacts'\n#include 'actions/calendar'\n"+source+"\n", "Shortcut")
 		if err == nil || !strings.Contains(err.Error(), expected) {
