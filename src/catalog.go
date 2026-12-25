@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Action Catalog
-// v0.0.2 BUILD 2026-11-22 07:40
+// v0.0.3 BUILD 2026-12-25 03:03
 // Exports every standard Cherri action as JSON so the app can build its action picker and parameter help.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -10,6 +10,7 @@ package cherrilib
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -144,6 +145,23 @@ func categoriesFromFiles() map[string]string {
 }
 
 // ===================================
+// HIDDEN VALUES
+// ===================================
+
+// Names the compiler still accepts so older code keeps working, but the picker shouldn't offer.
+var hiddenEnumValues = map[string][]string{
+	"filesSortBy": {"Creation Date", "Last Modified Date"},
+	"contactSortBy": {"Creation Date", "Last Modified Date", "Contact Photo", "Phone Numbers", "Email Addresses",
+		"Street Addresses", "URLs", "Relationship to Me", "Notes", "File Size"},
+}
+
+func offeredValues(enum string) []string {
+	return slices.DeleteFunc(slices.Clone(getEnum(enum)), func(value string) bool {
+		return slices.Contains(hiddenEnumValues[enum], value)
+	})
+}
+
+// ===================================
 // EXPORT
 // ===================================
 
@@ -193,7 +211,7 @@ func ActionCatalog() (result string, err error) {
 			}
 			if param.enum != "" {
 				entry.Type = param.enum
-				entry.Values = getEnum(param.enum)
+				entry.Values = offeredValues(param.enum)
 			}
 			if param.defaultValue != nil {
 				entry.Default = fmt.Sprintf("%v", param.defaultValue)

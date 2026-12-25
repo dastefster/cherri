@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper
-// v0.0.8 BUILD 2026-12-19 11:30
+// v0.0.9 BUILD 2026-12-25 02:56
 // Exposes the Cherri compiler as a library so gomobile can bind it into a Swift app.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -17,6 +17,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
+	// The phone has no zone database Go can read, so carry one.
+	_ "time/tzdata"
 
 	"github.com/electrikmilk/args-parser"
 )
@@ -105,6 +108,17 @@ func resetState() {
 	// Select File) when it sees an old client version.
 	clientVersion = versions["27"]
 	iosVersion = 27.0
+}
+
+// SetTimeZone tells the compiler which time zone typed dates are in. Go assumes UTC on iOS, so the app has to say.
+// A name it doesn't know leaves the zone as it was.
+func SetTimeZone(name string) {
+	compileLock.Lock()
+	defer compileLock.Unlock()
+
+	if location, err := time.LoadLocation(name); err == nil && name != "" {
+		time.Local = location
+	}
 }
 
 // CompilerVersion returns the version of the Cherri compiler this library was built from.

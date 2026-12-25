@@ -6,6 +6,8 @@
 //
 
 import AppIntents
+import Cherri
+import Foundation
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -589,6 +591,24 @@ struct DiagnosticLogDetailTests {
         let linked = DiagnosticLog.cleanDetail("url(\"https://www.icloud.com/shortcuts/abc123\")")
         #expect(linked.contains("<iCloud link>"))
         #expect(!linked.contains("abc123"))
+    }
+
+    // Go thinks an iPhone is on UTC, so a typed date in a where filter once landed hours off.
+    @Test func typedFilterDatesUseThePhonesTimeZone() throws {
+        var error: NSError?
+        let data = try #require(CherriCompile("#include 'actions/contacts'\nfindContacts() where \"Birthday\" > \"2026-12-01\"\n", "Shortcut", &error), "\(error?.localizedDescription ?? "")")
+
+        let plist = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        let actions = try #require(plist["WFWorkflowActions"] as? [[String: Any]])
+        let filter = actions.compactMap { ($0["WFWorkflowActionParameters"] as? [String: Any])?["WFContentItemFilter"] as? [String: Any] }.first
+        let rows = (filter?["Value"] as? [String: Any])?["WFActionParameterFilterTemplates"] as? [[String: Any]]
+        let stored = (rows?.first?["Values"] as? [String: Any])?["Date"] as? Date
+
+        let midnight = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 1))
+        #expect(stored == midnight)
+
+        let imported = CherriDecompile(data, "Shortcut", &error)
+        #expect(imported.contains("> \"2026-12-01\""), "\(imported)")
     }
 
     @Test func headlineAndBodySplitForTheScreen() {

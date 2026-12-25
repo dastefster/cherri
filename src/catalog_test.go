@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Action Catalog Tests
-// v0.0.1 BUILD 2026-10-15 13:52
+// v0.0.2 BUILD 2026-12-25 03:03
 // Checks the catalog export is valid JSON, covers the standard actions, and stays consistent with Compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -9,6 +9,7 @@ package cherrilib
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -70,6 +71,35 @@ func TestActionCatalog(t *testing.T) {
 }
 
 // Loading actions for the catalog must not break compiling afterward, in either order.
+func TestCatalogHidesOldSortNames(t *testing.T) {
+	var document, err = ActionCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed catalog
+	if err := json.Unmarshal([]byte(document), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	var checked int
+	for _, action := range parsed.Actions {
+		if action.Name != "filterFiles" && action.Name != "findContacts" && action.Name != "filterContacts" {
+			continue
+		}
+		for _, param := range action.Params {
+			if param.Name != "sortBy" {
+				continue
+			}
+			checked++
+			if !slices.Contains(param.Values, "Date Created") || slices.Contains(param.Values, "Creation Date") || slices.Contains(param.Values, "Notes") {
+				t.Errorf("%s offers the wrong sort names: %v", action.Name, param.Values)
+			}
+		}
+	}
+	if checked != 3 {
+		t.Errorf("expected to check 3 sort menus, checked %d", checked)
+	}
+}
+
 func TestCatalogThenCompile(t *testing.T) {
 	if _, err := ActionCatalog(); err != nil {
 		t.Fatal(err)

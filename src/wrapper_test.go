@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.33 BUILD 2026-12-25 02:36
+// v0.0.35 BUILD 2026-12-25 02:56
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ===================================
@@ -1062,6 +1063,52 @@ func TestFindContactsWhere(t *testing.T) {
 	mustCompile(t, imported)
 }
 
+func TestFilterFilesWhere(t *testing.T) {
+	var compiled = mustCompile(t, `#include 'actions/documents'
+@files = getFolderContents(nil)
+const old = filterFiles(@files, 3, "Date Modified", "Oldest First") where "File Extension" == "json" && "File Size" > 50 MB && "Date Modified" inTheLast 12 hours
+const sorted = filterFiles(@files, nil, "File Size", "Biggest First")
+const legacy = filterFiles(@files, 2, "Last Modified Date")
+filterFiles(nil)
+`)
+	for stored, count := range map[string]int{"<key>ByteCountUnit</key>": 1, "<key>WFContentItemLimitEnabled</key>": 2, "<string>Last Modified Date</string>": 3} {
+		if found := strings.Count(string(compiled), stored); found != count {
+			t.Errorf("expected %s %d times, found %d", stored, count, found)
+		}
+	}
+
+	var imported, err = Decompile(compiled, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		`3, "Date Modified", "Oldest First") where "File Extension" == "json" && "File Size" > 50 MB && "Date Modified" inTheLast 12 hours`,
+		`nil, "File Size", "Biggest First")`,
+		`2, "Date Modified")`,
+		"filterFiles(nil)",
+	} {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+}
+
+func TestTypedDatesUseTheGivenTimeZone(t *testing.T) {
+	var previous = time.Local
+	defer func() { time.Local = previous }()
+	// What Go assumes on an iPhone.
+	time.Local = time.UTC
+
+	SetTimeZone("America/New_York")
+	SetTimeZone("Nowhere/Nothing")
+
+	var compiled = string(mustCompile(t, "#include 'actions/contacts'\nfindContacts() where \"Birthday\" > \"2026-12-01\"\n"))
+	if !strings.Contains(compiled, "<date>2026-12-01T05:00:00Z</date>") {
+		t.Errorf("date is not midnight in New York:\n%s", compiled)
+	}
+}
+
 func TestWhereMistakesAreReported(t *testing.T) {
 	for source, expected := range map[string]string{
 		`findContacts() where "Name" == "a" && "Company" == "b" || "Notes" == "c"`: "can't be mixed",
@@ -1070,7 +1117,10 @@ func TestWhereMistakesAreReported(t *testing.T) {
 		`findContacts() where "Group" contains "Fam"`:                              "doesn't work with",
 		`findContacts() where "Date Created" inTheNext 2 days`:                     "doesn't work with",
 		`findContacts() where "Birthday" == "tomorrow"`:                            "date written as",
-		`findContacts() where "Birthday" inTheLast 2 fortnights`:                   "Expected days",
+		`findContacts() where "Birthday" inTheLast 2 fortnights`:                   "Expected a unit (days",
+		`findContacts() where "Birthday" inTheLast 2 hours`:                        "Expected a unit (days",
+		`filterFiles(nil) where "File Size" > 50MB`:                                "like 50 MB",
+		`filterFiles(nil) where "File Size" contains 5 MB`:                         "doesn't work with",
 		`alert("hi") where "Name" == "a"`:                                          "doesn't take a 'where' filter",
 	} {
 		var _, err = Compile("#include 'actions/contacts'\n"+source+"\n", "Shortcut")
@@ -1081,7 +1131,15 @@ func TestWhereMistakesAreReported(t *testing.T) {
 }
 
 func TestImportNeverDropsAFilter(t *testing.T) {
-	var source = `rawAction("is.workflow.actions.filter.files", {"WFContentItemFilter": {"Value": {"WFActionParameterFilterPrefix": 1, "WFContentPredicateBoundedDate": false, "WFActionParameterFilterTemplates": [{"Operator": 2, "Property": "Creation Date", "Removable": true, "Values": {"Unit": 4, "Date": "2026-01-05T05:00:00Z"}}]}, "WFSerializationType": "WFContentPredicateTableTemplate"}})
+	// One has a where clause that can't express this filter, the other has no where clause at all.
+	for identifier, bounded := range map[string]string{"filter.files": "true", "filter.windows": "false"} {
+		checkFilterIsKept(t, identifier, bounded)
+	}
+}
+
+func checkFilterIsKept(t *testing.T, identifier string, bounded string) {
+	t.Helper()
+	var source = `rawAction("is.workflow.actions.` + identifier + `", {"WFContentItemFilter": {"Value": {"WFActionParameterFilterPrefix": 1, "WFContentPredicateBoundedDate": ` + bounded + `, "WFActionParameterFilterTemplates": [{"Operator": 2, "Property": "Creation Date", "Removable": true, "Values": {"Unit": 4, "Date": "2026-01-05T05:00:00Z"}}]}, "WFSerializationType": "WFContentPredicateTableTemplate"}})
 `
 	var compiled = mustCompile(t, source)
 	var imported, err = Decompile(compiled, "Shortcut")
