@@ -43,6 +43,8 @@ const (
 	filterDuration
 	filterNumber
 	filterTags
+	filterClock
+	filterRate
 )
 
 type filterField struct {
@@ -87,8 +89,8 @@ type contentFilterSpec struct {
 	choices map[string][]string
 	// clockUnits adds seconds, minutes and hours to the units of a period.
 	clockUnits bool
-	// periodUnits replaces the units of a period, by property.
-	periodUnits map[string][]filterUnit
+	// units replaces the units of a period or a duration, by property.
+	units map[string][]filterUnit
 	// required is the property whose row can't be removed. It applies to every result, even when the other rows match any.
 	required string
 	// defaultWhere is what Shortcuts uses, but doesn't store, when the filter was never touched.
@@ -176,8 +178,42 @@ var contentFilterSpecs = map[string]*contentFilterSpec{
 		choices: map[string][]string{
 			"Priority": {"None", "Low", "Medium", "High"},
 		},
-		periodUnits: map[string][]filterUnit{
+		units: map[string][]filterUnit{
 			"Due Date":           minuteFilterUnits,
+			"Creation Date":      clockFilterUnits,
+			"Last Modified Date": clockFilterUnits,
+		},
+	},
+	"is.workflow.actions.filter.photos": {
+		find:   "findPhotos",
+		filter: "filterPhotos",
+		fields: append(namedFields([]string{"Name", "File Extension", "File Path"}, filterText),
+			filterField{"Album", "Album", filterChoice},
+			filterField{"Media Type", "Media Type", filterChoice},
+			filterField{"Photo Type", "Photo Type", filterChoice},
+			filterField{"Orientation", "Orientation", filterChoice},
+			filterField{"Width", "Width", filterNumber},
+			filterField{"Height", "Height", filterNumber},
+			filterField{"Duration", "Duration", filterDuration},
+			filterField{"Frame Rate", "Frame Rate", filterRate},
+			filterField{"Date Taken", "Date Taken", filterTimestamp},
+			filterField{"Time Taken", "Time Taken", filterClock},
+			filterField{"Date Created", "Creation Date", filterTimestamp},
+			filterField{"Date Modified", "Last Modified Date", filterTimestamp},
+			filterField{"Is a Screenshot", "Is a Screenshot", filterBool},
+			filterField{"Is a Screen Recording", "Is a Screen Recording", filterBool},
+			filterField{"Is Favorite", "Is Favorite", filterBool},
+		),
+		sortNames: map[string]string{"Date Created": "Creation Date", "Date Modified": "Last Modified Date"},
+		choices: map[string][]string{
+			"Media Type": {"Image", "Video", "Audio"},
+			"Photo Type": {"Live Photo", "Burst", "Panorama", "HDR"},
+			"Orientation": {"Up", "Down", "Left", "Right", "Up Mirrored", "Down Mirrored", "Left Mirrored",
+				"Right Mirrored"},
+		},
+		units: map[string][]filterUnit{
+			"Duration":           durationUnits[:3],
+			"Time Taken":         clockFilterUnits[:3],
 			"Creation Date":      clockFilterUnits,
 			"Last Modified Date": clockFilterUnits,
 		},
@@ -186,14 +222,17 @@ var contentFilterSpecs = map[string]*contentFilterSpec{
 
 // negatedNames are menu entries for the opposite of a yes or no property.
 var negatedNames = map[string]string{
-	"Has No Photo":        "Has Photo",
-	"Has No Alarms":       "Has Alarms",
-	"Is Not All Day":      "Is All Day",
-	"Is Not Canceled":     "Is Canceled",
-	"Organizer Is Not Me": "Organizer Is Me",
-	"Is Not Completed":    "Is Completed",
-	"Is Not Flagged":      "Is Flagged",
-	"Has No Subtasks":     "Has Subtasks",
+	"Has No Photo":              "Has Photo",
+	"Has No Alarms":             "Has Alarms",
+	"Is Not All Day":            "Is All Day",
+	"Is Not Canceled":           "Is Canceled",
+	"Organizer Is Not Me":       "Organizer Is Me",
+	"Is Not Completed":          "Is Completed",
+	"Is Not Flagged":            "Is Flagged",
+	"Has No Subtasks":           "Has Subtasks",
+	"Is Not a Screenshot":       "Is a Screenshot",
+	"Is Not a Screen Recording": "Is a Screen Recording",
+	"Is Not Favorite":           "Is Favorite",
 }
 
 var textOperators = []filterOperator{
@@ -262,7 +301,13 @@ var sizeUnits = []filterUnit{
 
 var sizeOperators = dateOperators[:6]
 
+// A frame rate can only be above or below something.
+var rateOperators = []filterOperator{dateOperators[2], dateOperators[4]}
+
 var dateLayouts = []string{"2006-01-02", "2006-01-02 15:04"}
+
+// clockLayouts are matched after spaces are taken out.
+var clockLayouts = []string{"15:04", "3:04PM"}
 
 var bareReferenceRegex = regexp.MustCompile(`^@?[\p{L}_][\p{L}\p{N}_]*(\['[^']*'\])?(\.[A-Za-z]+)?$`)
 
@@ -283,8 +328,10 @@ func operatorsFor(kind filterKind) []filterOperator {
 		return tagOperators
 	case filterDate:
 		return dateOperators
-	case filterTimestamp:
+	case filterTimestamp, filterClock:
 		return timestampOperators
+	case filterRate:
+		return rateOperators
 	case filterSize, filterDuration, filterNumber:
 		return sizeOperators
 	case filterRequiredDate:
@@ -298,12 +345,12 @@ func operatorsFor(kind filterKind) []filterOperator {
 func unitsFor(spec *contentFilterSpec, field filterField, operator filterOperator) []filterUnit {
 	var kind = field.kind
 	switch {
+	case (kind == filterDuration || operator.period) && spec.units[field.property] != nil:
+		return spec.units[field.property]
 	case kind == filterSize:
 		return sizeUnits
 	case kind == filterDuration:
 		return durationUnits
-	case operator.period && spec.periodUnits[field.property] != nil:
-		return spec.periodUnits[field.property]
 	case operator.period && spec.clockUnits:
 		return clockFilterUnits
 	case operator.period:
@@ -555,6 +602,14 @@ func collectFilterValue(row filterRow) actionArgument {
 		value = collectRawString()
 	case intChar(char):
 		var word = collectFilterWord()
+		if row.field.kind == filterRate {
+			var rate, rateErr = strconv.ParseFloat(word, 64)
+			if rateErr != nil {
+				parserError(fmt.Sprintf("Expected a number, got '%s'.", word))
+			}
+			valueType, value = Float, rate
+			break
+		}
 		var number, convErr = strconv.Atoi(word)
 		if convErr != nil && row.field.kind == filterSize {
 			parserError(fmt.Sprintf("Expected a whole number, a space and a unit, like 50 MB. Got '%s'.", word))
@@ -611,6 +666,20 @@ func checkFilterValue(row filterRow, valueType tokenType, value any) {
 		if valueType != Integer {
 			parserError(fmt.Sprintf("\"%s\" needs a typed whole number.", name))
 		}
+	case filterRate:
+		if valueType != Float {
+			parserError(fmt.Sprintf("\"%s\" needs a typed number, like: 29.97", name))
+		}
+	case filterClock:
+		if valueType == Variable {
+			return
+		}
+		if isText {
+			if _, ok := parseFilterClock(value.(string)); ok {
+				return
+			}
+		}
+		parserError(fmt.Sprintf("\"%s\" needs a date variable or a time written as \"6:30 PM\" or \"18:30\".", name))
 	case filterBool:
 		if valueType != Bool {
 			parserError(fmt.Sprintf("\"%s\" is compared with true or false.", name))
@@ -640,6 +709,19 @@ func parseFilterDate(text string) (date time.Time, ok bool) {
 	for _, layout := range dateLayouts {
 		if parsed, err := time.ParseInLocation(layout, text, time.Local); err == nil {
 			return parsed, true
+		}
+	}
+
+	return
+}
+
+// parseFilterClock reads a time of day. Shortcuts stores it as a full date, using the day the time was picked.
+func parseFilterClock(text string) (date time.Time, ok bool) {
+	text = strings.ToUpper(strings.ReplaceAll(text, " ", ""))
+	for _, layout := range clockLayouts {
+		if clock, err := time.Parse(layout, text); err == nil {
+			var today = time.Now().In(time.Local)
+			return time.Date(today.Year(), today.Month(), today.Day(), clock.Hour(), clock.Minute(), 0, 0, time.Local), true
 		}
 	}
 
@@ -711,6 +793,9 @@ func makeFilterValues(spec *contentFilterSpec, row filterRow) map[string]any {
 	if row.field.kind == filterNumber {
 		return map[string]any{"Number": strconv.Itoa(row.values[0].value.(int))}
 	}
+	if row.field.kind == filterRate {
+		return map[string]any{"Number": strconv.FormatFloat(row.values[0].value.(float64), 'f', -1, 64)}
+	}
 	if row.field.kind == filterDuration {
 		return map[string]any{"Number": strconv.Itoa(row.values[0].value.(int)), "Unit": row.unit}
 	}
@@ -722,13 +807,15 @@ func makeFilterValues(spec *contentFilterSpec, row filterRow) map[string]any {
 
 	for i, arg := range row.values {
 		switch row.field.kind {
-		case filterDate, filterTimestamp, filterRequiredDate:
+		case filterDate, filterTimestamp, filterRequiredDate, filterClock:
 			var key = "Date"
 			if i == 1 {
 				key = "AnotherDate"
 			}
 			if arg.valueType == Variable {
 				values[key] = variableValue(arg.value.(varValue))
+			} else if row.field.kind == filterClock {
+				values[key], _ = parseFilterClock(arg.value.(string))
 			} else {
 				values[key], _ = parseFilterDate(arg.value.(string))
 			}
@@ -986,9 +1073,18 @@ func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparis
 		return fmt.Sprintf("%s %d", comparison, number), ""
 	}
 
+	if field.kind == filterRate {
+		var number, isText = values["Number"].(string)
+		var rate, err = strconv.ParseFloat(number, 64)
+		if !isText || err != nil {
+			return "", unreadable
+		}
+		return fmt.Sprintf("%s %s", comparison, strconv.FormatFloat(rate, 'f', -1, 64)), ""
+	}
+
 	var keys []string
 	switch field.kind {
-	case filterDate, filterTimestamp, filterRequiredDate:
+	case filterDate, filterTimestamp, filterRequiredDate, filterClock:
 		keys = []string{"Date", "AnotherDate"}
 	case filterBool:
 		keys = []string{"Bool"}
@@ -1038,9 +1134,12 @@ func decompFilterValue(kind filterKind, stored any) (written string, ok bool) {
 			return "", false
 		}
 		return fmt.Sprintf("\"%s\"", escapeString(name)), true
-	case filterDate, filterTimestamp, filterRequiredDate:
+	case filterDate, filterTimestamp, filterRequiredDate, filterClock:
 		if date, isDate := stored.(time.Time); isDate {
 			var local = date.In(time.Local)
+			if kind == filterClock {
+				return fmt.Sprintf("\"%s\"", local.Format("3:04 PM")), true
+			}
 			var layout = dateLayouts[1]
 			if local.Hour() == 0 && local.Minute() == 0 {
 				layout = dateLayouts[0]

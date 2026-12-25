@@ -40,3 +40,47 @@ action 'savetocameraroll' savePhoto(variable image: 'WFInput', text ?album: 'WFC
 
 // [Doc]: Select Photos: Prompt the user to select from their photo library.
 action 'selectphoto' selectPhotos(bool ?selectMultiple: 'WFSelectMultiplePhotos' = false)
+
+enum photoSortBy {
+    'Width',
+    'Height',
+    'Date Taken',
+    'Time Taken',
+    'Media Type',
+    'Duration',
+    'Frame Rate',
+    'File Extension',
+    'File Path',
+    'Date Created',
+    'Date Modified',
+    'Name',
+    'Random',
+}
+
+enum photoSortOrder {
+    'A to Z',
+    'Z to A',
+    'Latest First',
+    'Oldest First',
+    'Shortest First',
+    'Longest First',
+    'Smallest First',
+    'Biggest First',
+    'Ascending',
+    'Descending',
+}
+
+// [Doc]: Find Photos: Search your photo library, narrowed down with a 'where' filter.
+action 'filter.photos' findPhotos(
+    photoSortBy ?sortBy: 'WFContentItemSortProperty',
+    photoSortOrder ?sortOrder: 'WFContentItemSortOrder',
+    number ?limit: 'WFContentItemLimitNumber'
+)
+
+// [Doc]: Filter Photos: Narrow down a list of photos with a 'where' filter.
+action 'filter.photos' filterPhotos(
+    variable photos: 'WFContentItemInputParameter',
+    photoSortBy ?sortBy: 'WFContentItemSortProperty',
+    photoSortOrder ?sortOrder: 'WFContentItemSortOrder',
+    number ?limit: 'WFContentItemLimitNumber'
+)
