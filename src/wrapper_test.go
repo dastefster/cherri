@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.43 BUILD 2026-12-25 05:47
+// v0.0.44 BUILD 2026-12-25 06:55
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -1206,6 +1206,94 @@ func TestFindPhotosWhere(t *testing.T) {
 	mustCompile(t, imported)
 }
 
+func TestFindNotesWhere(t *testing.T) {
+	var lines = []string{
+		`findNotes()`,
+		`findNotes("Creation Date", "Latest First", 5) where "Name" contains "a" && "Body" contains "b" && "Folder" == "Notes" && "Tags" contains "#CherriTest"`,
+		`findNotes("Folder", "Descending") where "Creation Date" < "2026-12-01 12:00" || "Creation Date" == "2026-12-01" || "Creation Date" != "2026-12-01" || "Creation Date" > "2026-12-01"`,
+		`findNotes("Name", "Ascending") where "Last Modified Date" inTheLast 30 seconds && "Creation Date" inTheNext 2 years && "Last Modified Date" <> "2026-12-01" "2026-12-31"`,
+		`findNotes("Random") where "Creation Date" isToday`,
+	}
+	var source = "#include 'actions/documents'\n"
+	for i, line := range lines {
+		source += fmt.Sprintf("const found%d = %s\n", i, line)
+	}
+	source += "const narrowed = filterNotes(found0, \"Last Modified Date\", \"Oldest First\") where \"Tags\" contains \"cherri\"\n"
+
+	var compiled = mustCompile(t, source)
+	for _, stored := range []string{
+		"<string>applenotes:folder/DefaultFolder-CloudKit</string>",
+		"<string>applenotes:tag/CherriTest</string>",
+		"<string>applenotes:tag/cherri</string>",
+		"<string>WFLinkDynamicOptionSubstitutableState</string>",
+		"<string>com.apple.mobilenotes</string>",
+		"<string>NoteEntity</string>",
+		"<key>ActionRequiresAppInstallation</key>",
+	} {
+		if !strings.Contains(string(compiled), stored) {
+			t.Errorf("compiled shortcut is missing %s", stored)
+		}
+	}
+	if strings.Contains(string(compiled), "is.workflow.actions.comment") {
+		t.Error("the default folder doesn't need a note")
+	}
+
+	var imported, err = Decompile(compiled, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range append(lines, `"Last Modified Date", "Oldest First") where "Tags" contains "#cherri"`) {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+}
+
+// A folder other than Notes has to be picked in Shortcuts, and the note saying so must not pile up.
+func TestNotesFolderIsLeftToBePicked(t *testing.T) {
+	var source = "#include 'actions/documents'\nconst work = findNotes() where \"Folder\" == \"Work\" || \"Folder\" == \"School\"\n"
+	var compiled = string(mustCompile(t, source))
+	if !strings.Contains(compiled, "tap each folder and pick") || strings.Count(compiled, "is.workflow.actions.comment") != 1 {
+		t.Fatalf("expected one note about picking the folders:\n%s", compiled)
+	}
+	var first = importAgain(t, source)
+	if !strings.Contains(first, `"Folder" == "Work" || "Folder" == "School"`) || strings.Contains(first, "Set up once") {
+		t.Fatalf("unexpected import:\n%s", first)
+	}
+	if second := importAgain(t, first); second != first {
+		t.Errorf("the second import differs:\n%s\n---\n%s", first, second)
+	}
+
+	// Once picked, the folder keeps its ID and needs no note.
+	var line = `findNotes() where "Folder" == "Work" "applenotes:folder/0000-AAAA"`
+	var picked = mustCompile(t, "#include 'actions/documents'\n"+line+"\n")
+	if !strings.Contains(string(picked), "<string>applenotes:folder/0000-AAAA</string>") || strings.Contains(string(picked), "Set up once") {
+		t.Fatalf("the picked folder was not kept:\n%s", picked)
+	}
+	var imported, err = Decompile(picked, "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(imported, line) {
+		t.Errorf("import lost the folder ID:\n%s", imported)
+	}
+}
+
+// Shortcuts lets a variable be put where the folder goes. Code can't say that, so the action is kept whole.
+func TestImportKeepsAVariableNotesFolder(t *testing.T) {
+	var source = `rawAction("is.workflow.actions.filter.notes", {"WFContentItemFilter": {"Value": {"WFActionParameterFilterPrefix": 1, "WFContentPredicateBoundedDate": false, "WFActionParameterFilterTemplates": [{"Operator": 4, "Property": "Folder", "Removable": true, "Values": {"Unit": 4, "Enumeration": {"Value": {"Value": {"Type": "Variable", "VariableName": "x"}, "WFSerializationType": "WFTextTokenAttachment"}, "WFSerializationType": "WFLinkDynamicOptionSubstitutableState"}}}]}, "WFSerializationType": "WFContentPredicateTableTemplate"}})
+`
+	var imported, err = Decompile(mustCompile(t, source), "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(imported, "rawAction(") || !strings.Contains(imported, "TODO: Kept as a raw action") {
+		t.Fatalf("expected the filter to be kept as a raw action:\n%s", imported)
+	}
+	mustCompile(t, imported)
+}
+
 // An order stored with no sort does nothing, so it isn't written.
 func TestImportDropsALeftoverSortOrder(t *testing.T) {
 	var source = `rawAction("is.workflow.actions.filter.reminders", {"WFContentItemSortOrder": "Z to A"})`
@@ -1285,8 +1373,14 @@ func TestWhereMistakesAreReported(t *testing.T) {
 		`findPhotos() where "Is Not Favorite" == true`:                                                            "\"Is Favorite\" == false",
 		`findReminders() where "Tags" == "a"`:                                                                     "doesn't work with",
 		`findReminders() where "Priority" == "Urgent"`:                                                            "Choose one of: None",
+		`findNotes() where "Name" == "a"`:                                                                         "doesn't work with",
+		`findNotes() where "Tags" !contains "a"`:                                                                  "doesn't work with",
+		`findNotes() where "Creation Date" >= "2026-12-01"`:                                                       "doesn't work with",
+		`findNotes() where "Folder" == Shortcuts`:                                                                 "Undefined",
+		`findNotes() where "Tags" contains "two words"`:                                                           "can't have spaces",
+		`findNotes() where "Tags" contains "#"`:                                                                   "needs a name",
 	} {
-		var _, err = Compile("#include 'actions/contacts'\n#include 'actions/calendar'\n#include 'actions/photos'\n"+source+"\n", "Shortcut")
+		var _, err = Compile("#include 'actions/contacts'\n#include 'actions/calendar'\n#include 'actions/photos'\n#include 'actions/documents'\n"+source+"\n", "Shortcut")
 		if err == nil || !strings.Contains(err.Error(), expected) {
 			t.Errorf("%s: expected an error about %q, got %v", source, expected, err)
 		}
