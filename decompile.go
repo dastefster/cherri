@@ -64,6 +64,7 @@ func decompile(b []byte) {
 	defineName()
 	decompileIcon()
 	decompileTriggers()
+	declareAppendedVariables()
 
 	decompileActions()
 
@@ -73,6 +74,27 @@ func decompile(b []byte) {
 
 	var writeErr = os.WriteFile(outputPath, []byte(code.String()), 0600)
 	handle(writeErr)
+}
+
+// declareAppendedVariables writes `@name: array` for every variable the Shortcut uses Add to Variable on. Without it
+// `+=` on that name reads as arithmetic or joined text when the code is compiled again.
+func declareAppendedVariables() {
+	var declared = make(map[string]bool)
+	for _, action := range shortcut.WFWorkflowActions {
+		if action.WFWorkflowActionIdentifier != AppendVariableIdentifier {
+			continue
+		}
+		var name, hasName = action.WFWorkflowActionParameters["WFVariableName"].(string)
+		if !hasName {
+			continue
+		}
+		sanitizeIdentifier(&name)
+		if name == "" || declared[name] {
+			continue
+		}
+		declared[name] = true
+		newCodeLine(fmt.Sprintf("@%s: array\n", name))
+	}
 }
 
 // mapIdentifiers creates a map of variable identifiers and UUIDs that are assigned throughout the Shortcut.
@@ -772,7 +794,11 @@ func decompVariable(action *ShortcutAction) {
 	} else {
 		var decompInput = decompValue(action.WFWorkflowActionParameters["WFInput"])
 		if decompInput != "" {
-			code.WriteString(fmt.Sprintf(" = %s", decompInput))
+			var operator = "="
+			if action.WFWorkflowActionIdentifier == AppendVariableIdentifier {
+				operator = "+="
+			}
+			code.WriteString(fmt.Sprintf(" %s %s", operator, decompInput))
 		}
 	}
 

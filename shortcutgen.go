@@ -179,6 +179,16 @@ func makeVariableAction(t *token) {
 
 func makeVariableInput(t *token, params map[string]any) {
 	var outputName = makeOutputName(t)
+	var appendsToList = t.typeof == AddTo && variables[t.ident].valueType == Arr
+	var modifies = t.typeof != Variable && !appendsToList && t.valueType != Arr
+	if modifies {
+		// The result is a new output. Reusing the right side's name gave two actions the same UUID.
+		var resultName = "Calculation"
+		if t.typeof == AddTo && (isTextValue(t.valueType, t.value, 0) || isTextValue(Variable, varValue{value: t.ident}, 0)) {
+			resultName = "Text"
+		}
+		outputName = checkDuplicateOutputName(resultName)
+	}
 	var varUUID string
 	if uuids[outputName] == "" {
 		varUUID = createUUID(&outputName)
@@ -189,7 +199,7 @@ func makeVariableInput(t *token, params map[string]any) {
 
 	makeVariableValueAction(t, &outputName, &varUUID)
 	if t.valueType != Arr && t.value != nil {
-		if t.typeof == Variable && t.valueType == Variable {
+		if (t.typeof == Variable || appendsToList) && t.valueType == Variable {
 			params["WFInput"] = variableValue(t.value.(varValue))
 		} else {
 			params["WFInput"] = inputValue(outputName, varUUID)
@@ -316,47 +326,109 @@ func makeDictionaryValue(value *any) WFDictionaryFieldValue {
 	}
 }
 
-func variableValueModifier(token *token, reference *WFActionReference) {
-	var valueType = token.valueType
-	if valueType == Variable {
-		var variable = token.value.(varValue)
-		valueType = variable.valueType
-	}
+// isTextValue reports whether a value is clearly text, which makes `+=` join instead of add. Only what the source
+// says counts: a text literal, a variable declared with one, or a `.text` coercion. What an action returns could be
+// either, and Shortcuts hands numbers around as text, so those are added.
+func isTextValue(valueType tokenType, value any, depth int) bool {
 	switch valueType {
-	case Integer:
-		var operation string
-		switch token.typeof {
-		case AddTo:
-			operation = "+"
-		case SubFrom:
-			operation = "-"
-		case MultiplyBy:
-			operation = "×"
-		case DivideBy:
-			operation = "÷"
-		}
-		addStdAction("math", attachReferenceToParams(map[string]any{
-			"WFMathOperand": paramValue(actionArgument{
-				valueType: token.valueType,
-				value:     token.value,
-			}, token.valueType),
-			"WFInput": paramValue(actionArgument{
-				valueType: Variable,
-				value:     varValue{value: token.ident},
-			}, token.valueType),
-			"WFMathOperation": operation,
-		}, reference))
 	case String, RawString:
-		var varInput = token.value.(string)
-		wrapVariableReference(&varInput)
+		return true
+	case Variable:
+		var reference, isReference = value.(varValue)
+		if !isReference || depth > 8 {
+			return false
+		}
+		if reference.coerce != "" {
+			return tokenType(reference.coerce) == String
+		}
+		var name, named = reference.value.(string)
+		if !named || reference.getAs != "" {
+			return false
+		}
+		var declared, found = variables[name]
+		// A loop's item or counter is whatever the loop hands it, so the other side decides.
+		if !found || declared.repeatItem {
+			return false
+		}
+		return isTextValue(declared.valueType, declared.value, depth+1)
+	}
+	return false
+}
+
+// makeOperandAction writes the action that works out the right side of `+=` and friends when it is a call or a
+// calculation, and returns the name its output can be referred to by.
+func makeOperandAction(token *token) string {
+	var name = token.ident + "_operand"
+	for validReference(name) {
+		name += "_"
+	}
+	var operandUUID = createUUIDReference(name)
+	var reference = WFActionReference{CustomOutputName: name, UUID: operandUUID}
+	makeVariableValue(&reference, token.valueType, &token.value)
+	return name
+}
+
+func variableValueModifier(token *token, reference *WFActionReference) {
+	var textOperand = token.valueType == String || token.valueType == RawString
+	if token.typeof != AddTo && textOperand {
+		exit(fmt.Sprintf("Only += works with text, not %s", token.typeof))
+	}
+
+	var target = varValue{value: token.ident, valueType: Variable}
+	if token.typeof == AddTo && (isTextValue(token.valueType, token.value, 0) || isTextValue(Variable, target, 0)) {
+		var suffix string
+		switch token.valueType {
+		case String, RawString:
+			// Written as typed: a literal that happens to match a variable's name is still just that text.
+			suffix = token.value.(string)
+		case Integer, Float:
+			suffix = fmt.Sprintf("%v", token.value)
+		case Variable:
+			suffix = fmt.Sprintf("{%s}", makeVariableReferenceString(token.value.(varValue)))
+		case Action, Expression:
+			suffix = fmt.Sprintf("{%s}", makeOperandAction(token))
+		default:
+			exit(fmt.Sprintf("A %s value can't be added to text", token.valueType))
+		}
 
 		addStdAction("gettext", attachReferenceToParams(map[string]any{
 			"WFTextActionText": paramValue(actionArgument{
 				valueType: String,
-				value:     fmt.Sprintf("{%s}%s", token.ident, varInput),
-			}, token.valueType),
+				value:     fmt.Sprintf("{%s}%s", token.ident, suffix),
+			}, String),
 		}, reference))
+		return
 	}
+
+	var operation string
+	switch token.typeof {
+	case AddTo:
+		operation = "+"
+	case SubFrom:
+		operation = "-"
+	case MultiplyBy:
+		operation = "×"
+	case DivideBy:
+		operation = "÷"
+	}
+
+	var operand any
+	switch token.valueType {
+	case Integer, Float:
+		operand = token.value
+	case Variable:
+		operand = variableValue(token.value.(varValue))
+	case Action, Expression:
+		operand = variableValue(varValue{value: makeOperandAction(token), valueType: Variable})
+	default:
+		exit(fmt.Sprintf("A %s value can't be used with %s", token.valueType, token.typeof))
+	}
+
+	addStdAction("math", attachReferenceToParams(map[string]any{
+		"WFMathOperand":   operand,
+		"WFInput":         variableValue(target),
+		"WFMathOperation": operation,
+	}, reference))
 }
 
 func attachReferenceToParams(params map[string]any, reference *WFActionReference) map[string]any {
