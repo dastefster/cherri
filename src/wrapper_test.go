@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper Tests
-// v0.0.41 BUILD 2026-12-25 04:50
+// v0.0.42 BUILD 2026-12-25 05:28
 // Runs upstream's Cherri test files through Compile() and checks errors come back instead of killing the process. Also round-trips Decompile().
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -1179,6 +1179,33 @@ func TestFindRemindersWhere(t *testing.T) {
 	mustCompile(t, imported)
 }
 
+func TestFindPhotosWhere(t *testing.T) {
+	var lines = []string{
+		`findPhotos()`,
+		`findPhotos("Date Taken", "Latest First", 5) where "Album" == "Recents" && "Media Type" != "Video" && "Photo Type" == "Live Photo" && "Orientation" == "Up Mirrored" && "Width" == 1024 && "Duration" >= 1 minutes && "Frame Rate" > 30 && "Time Taken" inTheLast 1 hours`,
+		`findPhotos("Width", "Smallest First") where "Is a Screenshot" == true || "Is a Screen Recording" == false || "Is Favorite" == true || "Height" < 1024`,
+		`findPhotos("Media Type", "Ascending") where "Date Taken" < "2026-12-01 05:18" && "Date Created" inTheLast 2 seconds && "Date Modified" inTheLast 2 years`,
+		`findPhotos("Frame Rate", "Biggest First") where "Frame Rate" < 29.97 && "Time Taken" > "6:18 AM" && "Time Taken" <> "12:00 AM" "11:59 PM"`,
+		`findPhotos("Random")`,
+	}
+	var source = "#include 'actions/photos'\n"
+	for i, line := range lines {
+		source += fmt.Sprintf("const found%d = %s\n", i, line)
+	}
+	source += "const narrowed = filterPhotos(found0, \"Time Taken\", \"Oldest First\") where \"Time Taken\" == \"18:30\"\n"
+
+	var imported, err = Decompile(mustCompile(t, source), "Shortcut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range append(lines, `"Time Taken", "Oldest First") where "Time Taken" == "6:30 PM"`) {
+		if !strings.Contains(imported, line) {
+			t.Errorf("import is missing %s in:\n%s", line, imported)
+		}
+	}
+	mustCompile(t, imported)
+}
+
 // An order stored with no sort does nothing, so it isn't written.
 func TestImportDropsALeftoverSortOrder(t *testing.T) {
 	var source = `rawAction("is.workflow.actions.filter.reminders", {"WFContentItemSortOrder": "Z to A"})`
@@ -1246,10 +1273,20 @@ func TestWhereMistakesAreReported(t *testing.T) {
 		`findReminders() where "Is Not Completed" == true`:                                                        "\"Is Completed\" == false",
 		`findReminders() where "Due Date" inTheNext 30 seconds`:                                                   "Expected a unit (minutes",
 		`findReminders() where "Completion Date" inTheNext 2 hours`:                                               "Expected a unit (days",
+		`findPhotos() where "Frame Rate" == 30`:                                                                   "doesn't work with",
+		`findPhotos() where "Frame Rate" > "fast"`:                                                                "typed number",
+		`findPhotos() where "Width" > 10.5`:                                                                       "whole number",
+		`findPhotos() where "Time Taken" > "2026-12-25"`:                                                          "6:30 PM",
+		`findPhotos() where "Time Taken" inTheLast 2 days`:                                                        "Expected a unit (seconds",
+		`findPhotos() where "Date Taken" inTheLast 2 hours`:                                                       "Expected a unit (days",
+		`findPhotos() where "Date Taken" inTheNext 2 days`:                                                        "doesn't work with",
+		`findPhotos() where "Duration" > 2 days`:                                                                  "Expected a unit (seconds",
+		`findPhotos() where "Photo Type" == "Portrait"`:                                                           "Choose one of: Live Photo",
+		`findPhotos() where "Is Not Favorite" == true`:                                                            "\"Is Favorite\" == false",
 		`findReminders() where "Tags" == "a"`:                                                                     "doesn't work with",
 		`findReminders() where "Priority" == "Urgent"`:                                                            "Choose one of: None",
 	} {
-		var _, err = Compile("#include 'actions/contacts'\n#include 'actions/calendar'\n"+source+"\n", "Shortcut")
+		var _, err = Compile("#include 'actions/contacts'\n#include 'actions/calendar'\n#include 'actions/photos'\n"+source+"\n", "Shortcut")
 		if err == nil || !strings.Contains(err.Error(), expected) {
 			t.Errorf("%s: expected an error about %q, got %v", source, expected, err)
 		}

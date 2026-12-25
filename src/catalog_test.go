@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Action Catalog Tests
-// v0.0.4 BUILD 2026-12-25 04:37
+// v0.0.5 BUILD 2026-12-25 05:28
 // Checks the catalog export is valid JSON, covers the standard actions, and stays consistent with Compile.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -82,7 +82,7 @@ func TestCatalogHidesOldSortNames(t *testing.T) {
 	}
 	var checked int
 	for _, action := range parsed.Actions {
-		if !slices.Contains([]string{"filterFiles", "findContacts", "filterContacts", "findCalendarEvents", "filterCalendarEvents", "findReminders", "filterReminders"}, action.Name) {
+		if !slices.Contains([]string{"filterFiles", "findContacts", "filterContacts", "findCalendarEvents", "filterCalendarEvents", "findReminders", "filterReminders", "findPhotos", "filterPhotos"}, action.Name) {
 			continue
 		}
 		for _, param := range action.Params {
@@ -95,8 +95,8 @@ func TestCatalogHidesOldSortNames(t *testing.T) {
 			}
 		}
 	}
-	if checked != 7 {
-		t.Errorf("expected to check 7 sort menus, checked %d", checked)
+	if checked != 9 {
+		t.Errorf("expected to check 9 sort menus, checked %d", checked)
 	}
 }
 
