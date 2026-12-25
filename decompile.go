@@ -40,6 +40,8 @@ func decompile(b []byte) {
 	uuids = make(map[string]string)
 	varOutputNames = make(map[string]string)
 	varInputCounts = make(map[string]int)
+	includeSources = make(map[string]string)
+	includesWritten = make(map[string]bool)
 	controlFlowNames = make(map[string]string)
 
 	basename = strings.ReplaceAll(basename, " ", "_")
@@ -162,6 +164,17 @@ func checkParamIdentifiers(params map[string]interface{}) {
 
 		var paramValues = value.(map[string]interface{})
 		checkParamValueAttachments(paramValues)
+
+		// Variables compared against in a content filter sit a few levels down.
+		if _, rows, ok := filterTable(paramValues); ok {
+			for _, row := range rows {
+				if template, isMap := row.(map[string]interface{}); isMap {
+					if values, isMap := template["Values"].(map[string]interface{}); isMap {
+						checkParamIdentifiers(values)
+					}
+				}
+			}
+		}
 
 		if _, found := paramValues["Variable"]; found {
 			var paramVariable = paramValues["Variable"].(map[string]interface{})
@@ -1400,6 +1413,10 @@ func decompAction(action *ShortcutAction) {
 }
 
 func makeActionCallCode(action *ShortcutAction) string {
+	if spec, found := contentFilterSpecs[action.WFWorkflowActionIdentifier]; found {
+		return makeContentFindCode(spec, action)
+	}
+
 	var actionCallCode strings.Builder
 	var matchedIdentifier, matchedAction = matchAction(action)
 	if matchedIdentifier == "" {
@@ -1411,6 +1428,8 @@ func makeActionCallCode(action *ShortcutAction) string {
 			return actionCallCode.String()
 		}
 	}
+
+	writeIncludeFor(matchedIdentifier)
 
 	if (matchedAction.macOnly || matchedAction.nonMacOnly) && !setMacDefinition {
 		macDefinition = matchedAction.macOnly && !matchedAction.nonMacOnly
@@ -1424,6 +1443,11 @@ func makeActionCallCode(action *ShortcutAction) string {
 	// descriptor, a filter) are not recovered by makeRawAction yet.
 	if matchedAction.makeParams != nil && matchedAction.decomp == nil {
 		return makeRawAction(action)
+	}
+
+	// Without a decomp of its own, an action's filter would be left out of the call.
+	if matchedAction.decomp == nil && hasFilterRows(action) {
+		return keptAsRaw(action, "Cherri can't write this action's filter yet")
 	}
 
 	actionCallCode.WriteString(fmt.Sprintf("%s(", matchedIdentifier))
@@ -1617,7 +1641,7 @@ func processRawParameters(params map[string]any) map[string]any {
 
 		// Shortcuts stores the descriptor of an app's action as a plain dictionary, not as a dictionary field value,
 		// so decompValueObject would flatten it to "" and the action would no longer load.
-		if key == appIntentDescriptorKey {
+		if key == appIntentDescriptorKey || isPredicateTable(value) {
 			processed[key] = value
 			continue
 		}

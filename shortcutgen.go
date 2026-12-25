@@ -116,6 +116,7 @@ func generateActions() {
 // were written as the generic raw action and Shortcuts could not run them.
 func selectAction(call action) {
 	setCurrentAction(call.ident, actions[call.ident])
+	currentAction.filter = call.filter
 	if call.ident == "rawAction" && len(call.args) > 0 {
 		currentAction.definition.overrideIdentifier = getArgValue(call.args[0]).(string)
 	}

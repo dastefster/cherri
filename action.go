@@ -30,6 +30,7 @@ type actionReference struct {
 	definition actionDefinition
 	identifier string
 	arguments  []actionArgument
+	filter     *contentFilter
 }
 
 var currentAction actionReference
@@ -63,6 +64,8 @@ type action struct {
 	def *actionDefinition
 	// args are each of the arguments collected between the actions' parenthesis.
 	args []actionArgument
+	// filter is the where clause written after a Find or Filter action.
+	filter *contentFilter
 }
 
 // checkFunc is a function that can be passed a collected actions arguments as a slice of actionArgument and the current action's definition.
@@ -151,6 +154,7 @@ var actionIndex int
 func setCurrentAction(identifier string, definition *actionDefinition) {
 	currentAction.identifier = identifier
 	currentAction.definition = *definition
+	currentAction.filter = nil
 }
 
 func saveCurrentAction() {
@@ -180,6 +184,7 @@ func makeAction(arguments []actionArgument, reference *WFActionReference) {
 	var ident = getFullActionIdentifier()
 	// Determine parameters
 	var params = getActionParameters(arguments)
+	addContentFilter(params)
 	// Additionally add the output name and UUID of this action if provided
 	addAction(ident, attachReferenceToParams(params, reference))
 }

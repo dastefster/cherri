@@ -34,11 +34,57 @@ enum contactDetail {
 // [Doc]: Get Contacts: Get contacts from input.
 action 'detect.contacts' getContacts(variable input: 'WFInput'): array
 
-// [Doc]: Filter Contacts
+enum contactSortBy {
+ 'First Name',
+ 'Middle Name',
+ 'Last Name',
+ 'Birthday',
+ 'Prefix',
+ 'Suffix',
+ 'Nickname',
+ 'Phonetic First Name',
+ 'Phonetic Last Name',
+ 'Phonetic Middle Name',
+ 'Company',
+ 'Job Title',
+ 'Department',
+ 'File Extension',
+ 'File Path',
+ 'Date Created',
+ 'Date Modified',
+ 'Name',
+ 'Random',
+ 'Creation Date',
+ 'Last Modified Date',
+ 'Contact Photo',
+ 'Phone Numbers',
+ 'Email Addresses',
+ 'Street Addresses',
+ 'URLs',
+ 'Relationship to Me',
+ 'Notes',
+ 'File Size',
+}
+
+enum contactSortOrder {
+ 'A to Z',
+ 'Z to A',
+ 'Latest First',
+ 'Oldest First',
+}
+
+// [Doc]: Find Contacts: Search all of your contacts, narrowed down with a 'where' filter.
+action 'filter.contacts' findContacts(
+    contactSortBy ?sortBy: 'WFContentItemSortProperty',
+    contactSortOrder ?sortOrder: 'WFContentItemSortOrder',
+    number ?limit: 'WFContentItemLimitNumber'
+)
+
+// [Doc]: Filter Contacts: Narrow down a list of contacts, optionally with a 'where' filter.
 action 'filter.contacts' filterContacts(
     variable contacts: 'WFContentItemInputParameter',
-    contactDetail ?sortBy: 'WFContentItemSortProperty',
-    abcSortOrder ?sortOrder: 'WFContentItemSortOrder' = "A to Z",
+    contactSortBy ?sortBy: 'WFContentItemSortProperty',
+    contactSortOrder ?sortOrder: 'WFContentItemSortOrder',
     number ?limit: 'WFContentItemLimitNumber'
 )
 

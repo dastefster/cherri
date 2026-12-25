@@ -51,6 +51,12 @@ func handleRawParams(params map[string]any) {
 			continue
 		}
 
+		// A content filter is a plain dictionary as well.
+		if isPredicateTable(value) {
+			params[key] = restorePredicateValues(key, value)
+			continue
+		}
+
 		params[key] = normalizeRawActionParamValue(value)
 	}
 }

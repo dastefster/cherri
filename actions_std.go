@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"regexp"
@@ -799,6 +800,7 @@ var actions = map[string]*actionDefinition{
 			{
 				name:      "defaultValue",
 				validType: String,
+				key:       "WFAskActionDefaultAnswer",
 				optional:  true,
 			},
 			{
@@ -810,7 +812,7 @@ var actions = map[string]*actionDefinition{
 			},
 		},
 		appendParamsFunc: func(args []actionArgument) map[string]any {
-			if len(args) < 3 {
+			if len(args) < 3 || args[2].valueType == Nil {
 				return map[string]any{}
 			}
 			var defaultAnswer = map[string]any{
@@ -2139,6 +2141,21 @@ func includeStandardActions() {
 	resetParse()
 }
 
+// Searching for an action's file loads every file tried before it. Their actions then match without ever asking for
+// their include, so an import remembers where each came from.
+var includeSources = make(map[string]string)
+var includesWritten = make(map[string]bool)
+
+// writeIncludeFor adds the include an imported call needs, once.
+func writeIncludeFor(call string) {
+	var include, found = includeSources[call]
+	if !found || includesWritten[include] {
+		return
+	}
+	includesWritten[include] = true
+	popLine(fmt.Sprintf("#include 'actions/%s'", include))
+}
+
 func checkMissingStandardInclude(identifier *string, parsing bool) {
 	if !parsing && !args.Using("no-toolkit") {
 		connectToolkitDB()
@@ -2175,10 +2192,16 @@ func checkMissingStandardInclude(identifier *string, parsing bool) {
 		if slices.Contains(included, fmt.Sprintf("actions/%s", actionInclude)) {
 			continue
 		}
+		var loadedBefore = maps.Clone(actions)
 		lines = append([]string{fmt.Sprintf("#include 'actions/%s'\n", actionInclude)}, lines...)
 		resetParse()
 		handleIncludes()
 		handleActionDefinitions()
+		for call := range actions {
+			if _, loaded := loadedBefore[call]; !loaded {
+				includeSources[call] = actionInclude
+			}
+		}
 
 		if !parsing {
 			mapSplitActions()
@@ -2194,6 +2217,7 @@ func checkMissingStandardInclude(identifier *string, parsing bool) {
 			exit(fmt.Sprintf("Action '%s()' requires include:\n\n%s", name, includeStatement))
 		} else {
 			popLine(includeStatement)
+			includesWritten[actionInclude] = true
 			break
 		}
 	}

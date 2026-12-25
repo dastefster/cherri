@@ -1,0 +1,873 @@
+package main
+
+// Find and Filter actions take a `where` clause, which is written to the Shortcut as a content filter:
+//
+//	const fam = findContacts("Name", "A to Z", 5) where "Group" == "Fam" && "Birthday" isToday
+//
+// Every stored shape here was read from shortcuts made in the Shortcuts app. To add another Find action, give it a
+// contentFilterSpec. Imports of Find actions without one keep their filter as a raw action.
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	contentFilterKey    = "WFContentItemFilter"
+	predicateTableType  = "WFContentPredicateTableTemplate"
+	sortPropertyKey     = "WFContentItemSortProperty"
+	sortOrderKey        = "WFContentItemSortOrder"
+	limitEnabledKey     = "WFContentItemLimitEnabled"
+	limitNumberKey      = "WFContentItemLimitNumber"
+	contentInputKey     = "WFContentItemInputParameter"
+	contentLimitDefault = 5 // What Shortcuts uses when Limit is on and the number was never changed.
+)
+
+type filterKind int
+
+const (
+	filterText filterKind = iota
+	filterPhone
+	filterEmail
+	filterChoice
+	filterBool
+	filterDate
+	filterTimestamp
+)
+
+type filterField struct {
+	name     string // As the Shortcuts menu shows it.
+	property string // As the Shortcut stores it.
+	kind     filterKind
+}
+
+type filterOperator struct {
+	word   string
+	code   int
+	count  int  // How many values follow the word.
+	period bool // A number and a unit follow, like "3 weeks".
+}
+
+type filterRow struct {
+	field    filterField
+	operator filterOperator
+	values   []actionArgument
+	unit     int
+}
+
+type contentFilter struct {
+	prefix int
+	rows   []filterRow
+}
+
+type contentFilterSpec struct {
+	find   string // The call for searching everything.
+	filter string // The call for narrowing down a list.
+	fields []filterField
+	// sortNames holds the menu names that are stored under another name.
+	sortNames map[string]string
+	// choiceDefaults are built-in choices Shortcuts stores in lowercase, by property.
+	choiceDefaults map[string][]string
+}
+
+var textFields = []string{
+	"Name", "First Name", "Middle Name", "Last Name", "Nickname", "Prefix", "Suffix", "Phonetic First Name",
+	"Phonetic Middle Name", "Phonetic Last Name", "Company", "Job Title", "Department", "Notes", "Street Addresses",
+	"URLs", "File Extension", "File Path",
+}
+
+var contentFilterSpecs = map[string]*contentFilterSpec{
+	"is.workflow.actions.filter.contacts": {
+		find:   "findContacts",
+		filter: "filterContacts",
+		fields: append(namedFields(textFields, filterText),
+			filterField{"Group", "Group", filterChoice},
+			filterField{"Relationship to Me", "Relationship to Me", filterChoice},
+			filterField{"Phone Numbers", "Phone Numbers", filterPhone},
+			filterField{"Email Addresses", "Email Addresses", filterEmail},
+			filterField{"Birthday", "Birthday", filterDate},
+			filterField{"Date Created", "Creation Date", filterTimestamp},
+			filterField{"Date Modified", "Last Modified Date", filterTimestamp},
+			filterField{"Has Photo", "Has Photo", filterBool},
+		),
+		sortNames: map[string]string{"Date Created": "Creation Date", "Date Modified": "Last Modified Date"},
+		choiceDefaults: map[string][]string{
+			"Relationship to Me": {"mother", "father", "parent", "brother", "sister", "son", "daughter", "child",
+				"friend", "spouse", "partner", "assistant", "manager", "other"},
+		},
+	},
+}
+
+var textOperators = []filterOperator{
+	{word: "==", code: 4, count: 1},
+	{word: "!=", code: 5, count: 1},
+	{word: "contains", code: 99, count: 1},
+	{word: "!contains", code: 999, count: 1},
+	{word: "beginsWith", code: 8, count: 1},
+	{word: "endsWith", code: 9, count: 1},
+}
+
+var choiceOperators = textOperators[:2]
+
+var boolOperators = textOperators[:1]
+
+var dateOperators = []filterOperator{
+	{word: "==", code: 4, count: 1},
+	{word: "!=", code: 5, count: 1},
+	{word: ">", code: 2, count: 1},
+	{word: ">=", code: 3, count: 1},
+	{word: "<", code: 0, count: 1},
+	{word: "<=", code: 1, count: 1},
+	{word: "<>", code: 1003, count: 2},
+	{word: "isToday", code: 1002},
+	{word: "inTheLast", code: 1001, count: 1, period: true},
+	{word: "inTheNext", code: 1000, count: 1, period: true},
+}
+
+// The Created and Modified menus have no "is in the next".
+var timestampOperators = dateOperators[:len(dateOperators)-1]
+
+// filterUnits are NSCalendarUnit values, which is what Shortcuts stores for a period.
+var filterUnits = []struct {
+	word string
+	code int
+}{
+	{"days", 16},
+	{"weeks", 8192},
+	{"months", 8},
+	{"years", 4},
+}
+
+var dateLayouts = []string{"2006-01-02", "2006-01-02 15:04"}
+
+var bareReferenceRegex = regexp.MustCompile(`^@?[\p{L}_][\p{L}\p{N}_]*(\['[^']*'\])?(\.[A-Za-z]+)?$`)
+
+func namedFields(names []string, kind filterKind) (fields []filterField) {
+	for _, name := range names {
+		fields = append(fields, filterField{name, name, kind})
+	}
+	return
+}
+
+func operatorsFor(kind filterKind) []filterOperator {
+	switch kind {
+	case filterChoice:
+		return choiceOperators
+	case filterBool:
+		return boolOperators
+	case filterDate:
+		return dateOperators
+	case filterTimestamp:
+		return timestampOperators
+	default:
+		return textOperators
+	}
+}
+
+/* Parsing */
+
+// collectWhereClause reads the `where` clause that can follow a Find or Filter action call.
+func collectWhereClause(call string) *contentFilter {
+	if !whereAhead() {
+		return nil
+	}
+
+	var spec, supported = contentFilterSpecs[fullIdentifier(call, actions[call])]
+	if !supported {
+		parserError(fmt.Sprintf("%s() doesn't take a 'where' filter.", call))
+	}
+
+	skipInlineWhitespace()
+	advanceTimes(len("where"))
+
+	var filter = &contentFilter{prefix: -1}
+	for {
+		skipWhitespace()
+		filter.rows = append(filter.rows, collectFilterRow(spec))
+		if !collectFilterJoin(filter) {
+			break
+		}
+	}
+	if filter.prefix == -1 {
+		filter.prefix = conditionFilterPrefixes[And]
+	}
+
+	return filter
+}
+
+// whereAhead reports whether the word `where` follows on the same line.
+func whereAhead() bool {
+	var i = idx
+	for i < len(chars) && (chars[i] == ' ' || chars[i] == '\t') {
+		i++
+	}
+	var end = i + len("where")
+	if i < 0 || end >= len(chars) || string(chars[i:end]) != "where" {
+		return false
+	}
+
+	return chars[end] == ' ' || chars[end] == '\t' || chars[end] == '\n' || chars[end] == '"'
+}
+
+// collectFilterJoin reads the && or || before another comparison, which may be on the next line.
+func collectFilterJoin(filter *contentFilter) bool {
+	var savedIdx, savedChar, savedLine, savedLineChar = idx, char, lineIdx, lineCharIdx
+	skipWhitespace()
+
+	var join tokenType
+	switch {
+	case char == '&' && next(1) == '&':
+		join = And
+	case char == '|' && next(1) == '|':
+		join = Or
+	default:
+		idx, char, lineIdx, lineCharIdx = savedIdx, savedChar, savedLine, savedLineChar
+		return false
+	}
+
+	var prefix = conditionFilterPrefixes[join]
+	if filter.prefix != -1 && filter.prefix != prefix {
+		parserError("A filter matches either all of its comparisons or any of them, so '&&' and '||' can't be mixed.")
+	}
+	filter.prefix = prefix
+	advanceTimes(2)
+
+	return true
+}
+
+func collectFilterWord() string {
+	var word strings.Builder
+	for char != -1 && !strings.ContainsRune(" \t\n{),", char) {
+		word.WriteRune(char)
+		advance()
+	}
+
+	return word.String()
+}
+
+func collectFilterRow(spec *contentFilterSpec) filterRow {
+	if char != '"' {
+		parserError(`Expected a property name in quotes, like: where "Name" contains "Sam"`)
+	}
+	advance()
+	var name = collectString()
+
+	var fieldIdx = slices.IndexFunc(spec.fields, func(f filterField) bool { return f.name == name || f.property == name })
+	if fieldIdx == -1 {
+		var names []string
+		for _, f := range spec.fields {
+			names = append(names, f.name)
+		}
+		var hint string
+		if name == "Has No Photo" {
+			hint = `Write it as "Has Photo" == false. `
+		}
+		parserError(fmt.Sprintf("'%s' can't be filtered on. %sChoose one of: %s", name, hint, strings.Join(names, ", ")))
+	}
+	var row = filterRow{field: spec.fields[fieldIdx]}
+
+	skipInlineWhitespace()
+	var word = collectFilterWord()
+	var operators = operatorsFor(row.field.kind)
+	var operatorIdx = slices.IndexFunc(operators, func(o filterOperator) bool { return o.word == word })
+	if operatorIdx == -1 {
+		var words []string
+		for _, o := range operators {
+			words = append(words, o.word)
+		}
+		parserError(fmt.Sprintf("'%s' doesn't work with \"%s\". Use one of: %s", word, row.field.name, strings.Join(words, " ")))
+	}
+	row.operator = operators[operatorIdx]
+
+	for i := 0; i < row.operator.count; i++ {
+		row.values = append(row.values, collectFilterValue(row))
+	}
+
+	if row.operator.period {
+		skipInlineWhitespace()
+		var unit = collectFilterWord()
+		for _, u := range filterUnits {
+			if unit == u.word || unit+"s" == u.word {
+				row.unit = u.code
+			}
+		}
+		if row.unit == 0 {
+			parserError(fmt.Sprintf("Expected days, weeks, months or years, got '%s'.", unit))
+		}
+	}
+
+	return row
+}
+
+// collectFilterValue reads one value of a comparison and checks it suits the property.
+func collectFilterValue(row filterRow) actionArgument {
+	skipInlineWhitespace()
+
+	var valueType tokenType
+	var value any
+	switch {
+	case char == -1 || char == '\n' || char == '{':
+		parserError(fmt.Sprintf("\"%s\" %s needs a value to compare against.", row.field.name, row.operator.word))
+	case char == '"':
+		collectStringValue(&valueType, &value)
+	case char == '\'':
+		advance()
+		valueType = RawString
+		value = collectRawString()
+	case intChar(char):
+		var word = collectFilterWord()
+		var number, convErr = strconv.Atoi(word)
+		if convErr != nil {
+			parserError(fmt.Sprintf("Expected a whole number, got '%s'.", word))
+		}
+		valueType, value = Integer, number
+	case tokenAhead(True):
+		valueType, value = Bool, true
+	case tokenAhead(False):
+		valueType, value = Bool, false
+	default:
+		var variable = char == '@'
+		if variable {
+			advance()
+		}
+		// A reference ends at the next space or line end, whichever comes first.
+		var until = ' '
+		for i := idx; i < len(chars) && chars[i] != ' '; i++ {
+			if chars[i] == '\n' {
+				until = '\n'
+				break
+			}
+		}
+		collectReference(&valueType, &value, &until, variable)
+	}
+
+	checkFilterValue(row, valueType, value)
+
+	return actionArgument{valueType: valueType, value: value}
+}
+
+func checkFilterValue(row filterRow, valueType tokenType, value any) {
+	var name = row.field.name
+	if row.operator.period {
+		if valueType != Integer {
+			parserError(fmt.Sprintf("%s needs a typed number, like: %s 3 weeks", row.operator.word, row.operator.word))
+		}
+		return
+	}
+
+	var isText = valueType == String || valueType == RawString
+	switch row.field.kind {
+	case filterBool:
+		if valueType != Bool {
+			parserError(fmt.Sprintf("\"%s\" is compared with true or false.", name))
+		}
+	case filterChoice:
+		if !isText || (valueType == String && strings.Contains(value.(string), "{")) {
+			parserError(fmt.Sprintf("\"%s\" needs its choice typed out in quotes.", name))
+		}
+	case filterDate, filterTimestamp:
+		if valueType == Variable {
+			return
+		}
+		if isText {
+			if _, ok := parseFilterDate(value.(string)); ok {
+				return
+			}
+		}
+		parserError(fmt.Sprintf("\"%s\" needs a date variable or a date written as \"2027-04-14\".", name))
+	default:
+		if !isText && valueType != Variable {
+			parserError(fmt.Sprintf("\"%s\" needs text in quotes or a variable.", name))
+		}
+	}
+}
+
+func parseFilterDate(text string) (date time.Time, ok bool) {
+	for _, layout := range dateLayouts {
+		if parsed, err := time.ParseInLocation(layout, text, time.Local); err == nil {
+			return parsed, true
+		}
+	}
+
+	return
+}
+
+/* Generating */
+
+// addContentFilter writes what a Find action's parameters can't express one for one.
+func addContentFilter(params map[string]any) {
+	var spec, found = contentFilterSpecs[getFullActionIdentifier()]
+	// A raw action is written exactly as given.
+	if !found || (currentAction.identifier != spec.find && currentAction.identifier != spec.filter) {
+		return
+	}
+
+	if sortBy, isText := params[sortPropertyKey].(string); isText {
+		if stored, renamed := spec.sortNames[sortBy]; renamed {
+			params[sortPropertyKey] = stored
+		}
+		// A random sort has no order.
+		if sortBy == "Random" {
+			delete(params, sortOrderKey)
+		}
+	}
+	// Without this the number is kept but Limit stays off.
+	if _, limited := params[limitNumberKey]; limited {
+		params[limitEnabledKey] = true
+	}
+	if currentAction.filter != nil {
+		params[contentFilterKey] = makeContentFilter(spec, currentAction.filter)
+	}
+}
+
+func makeContentFilter(spec *contentFilterSpec, filter *contentFilter) map[string]any {
+	var templates = []any{}
+	for _, row := range filter.rows {
+		templates = append(templates, map[string]any{
+			"Property":  row.field.property,
+			"Operator":  row.operator.code,
+			"Removable": true,
+			"Values":    makeFilterValues(spec, row),
+		})
+	}
+
+	return map[string]any{
+		"Value": map[string]any{
+			"WFActionParameterFilterPrefix":    filter.prefix,
+			"WFContentPredicateBoundedDate":    false,
+			"WFActionParameterFilterTemplates": templates,
+		},
+		"WFSerializationType": predicateTableType,
+	}
+}
+
+func makeFilterValues(spec *contentFilterSpec, row filterRow) map[string]any {
+	// The editor stores its unit menu (years) on every row, so match it.
+	var values = map[string]any{"Unit": 4}
+	if row.operator.period {
+		values["Number"] = strconv.Itoa(row.values[0].value.(int))
+		values["Unit"] = row.unit
+		return values
+	}
+
+	for i, arg := range row.values {
+		switch row.field.kind {
+		case filterDate, filterTimestamp:
+			var key = "Date"
+			if i == 1 {
+				key = "AnotherDate"
+			}
+			if arg.valueType == Variable {
+				values[key] = variableValue(arg.value.(varValue))
+			} else {
+				values[key], _ = parseFilterDate(arg.value.(string))
+			}
+		case filterBool:
+			values["Bool"] = arg.value
+		case filterChoice:
+			var choice = arg.value.(string)
+			if lower := strings.ToLower(choice); slices.Contains(spec.choiceDefaults[row.field.property], lower) {
+				choice = lower
+			}
+			values["Enumeration"] = map[string]any{
+				"Value":               choice,
+				"WFSerializationType": "WFStringSubstitutableState",
+			}
+		case filterPhone:
+			values["Phone"] = filterTextValue(arg)
+		case filterEmail:
+			values["Email"] = filterTextValue(arg)
+		default:
+			values["String"] = filterTextValue(arg)
+		}
+	}
+
+	return values
+}
+
+func filterTextValue(arg actionArgument) any {
+	switch arg.valueType {
+	case Variable:
+		return attachmentValues(fmt.Sprintf("{%s}", makeVariableReferenceString(arg.value.(varValue))))
+	case RawString:
+		return arg.value
+	default:
+		return attachmentValues(arg.value.(string))
+	}
+}
+
+/* Importing */
+
+// decompContentFind writes a Find or Filter action with its where clause. Anything it can't write back exactly is
+// reported as a problem, so the caller can keep the action whole instead of losing part of it.
+func decompContentFind(spec *contentFilterSpec, action *ShortcutAction) (code string, problem string) {
+	var params = action.WFWorkflowActionParameters
+	var known = []string{UUID, "CustomOutputName", contentInputKey, contentFilterKey, sortPropertyKey, sortOrderKey, limitEnabledKey, limitNumberKey}
+	for key := range params {
+		if !slices.Contains(known, key) {
+			return "", "it has a setting called " + key
+		}
+	}
+
+	var call = spec.find
+	var arguments []string
+	if input, found := params[contentInputKey]; found {
+		call = spec.filter
+		var reference = decompValue(input)
+		if !bareReferenceRegex.MatchString(reference) {
+			return "", "its input isn't a variable"
+		}
+		arguments = append(arguments, reference)
+	}
+
+	var sortBy, order, limit = "nil", "nil", "nil"
+	if stored, found := params[sortPropertyKey]; found {
+		var name, isText = stored.(string)
+		if !isText {
+			return "", "its sort property is a variable"
+		}
+		for menuName, storedName := range spec.sortNames {
+			if storedName == name {
+				name = menuName
+			}
+		}
+		if !slices.Contains(enumerations[sortEnumeration(call)], name) {
+			return "", "it sorts by " + name
+		}
+		sortBy = strconv.Quote(name)
+	}
+	if stored, found := params[sortOrderKey]; found {
+		var name, isText = stored.(string)
+		if !isText {
+			return "", "its sort order is a variable"
+		}
+		order = strconv.Quote(name)
+	}
+	if isTrue(params[limitEnabledKey]) {
+		var number, found = params[limitNumberKey]
+		if !found {
+			limit = strconv.Itoa(contentLimitDefault)
+		} else if whole, ok := wholeNumber(number); ok {
+			limit = strconv.Itoa(whole)
+		} else if reference := decompValue(number); bareReferenceRegex.MatchString(reference) {
+			limit = reference
+		} else {
+			return "", "its limit can't be read"
+		}
+	}
+
+	var options = []string{sortBy, order, limit}
+	for len(options) > 0 && options[len(options)-1] == "nil" {
+		options = options[:len(options)-1]
+	}
+	arguments = append(arguments, options...)
+	code = fmt.Sprintf("%s(%s)", call, strings.Join(arguments, ", "))
+
+	if filter, found := params[contentFilterKey]; found {
+		var where, filterProblem = decompContentFilter(spec, filter)
+		if filterProblem != "" {
+			return "", filterProblem
+		}
+		code += where
+	}
+
+	return code, ""
+}
+
+// sortEnumeration is the name of the enumeration a call's sortBy argument accepts.
+func sortEnumeration(call string) string {
+	for _, param := range actions[call].parameters {
+		if param.key == sortPropertyKey {
+			return param.enum
+		}
+	}
+	return ""
+}
+
+// filterTable returns the rows of a stored content filter and how they're joined.
+func filterTable(filter any) (table map[string]any, rows []any, ok bool) {
+	var outer, isMap = filter.(map[string]any)
+	if !isMap || outer["WFSerializationType"] != predicateTableType {
+		return
+	}
+	if table, ok = outer["Value"].(map[string]any); !ok {
+		return
+	}
+	rows, _ = table["WFActionParameterFilterTemplates"].([]any)
+
+	return table, rows, true
+}
+
+func decompContentFilter(spec *contentFilterSpec, filter any) (where string, problem string) {
+	var table, rows, ok = filterTable(filter)
+	if !ok {
+		return "", "its filter isn't in a form Cherri knows"
+	}
+	if len(rows) == 0 {
+		return "", ""
+	}
+	if isTrue(table["WFContentPredicateBoundedDate"]) {
+		return "", "its filter is bounded by date"
+	}
+
+	var prefix, isNumber = wholeNumber(table["WFActionParameterFilterPrefix"])
+	if !isNumber {
+		return "", "its filter doesn't say whether to match all or any"
+	}
+
+	var comparisons []string
+	for _, row := range rows {
+		var template, isMap = row.(map[string]any)
+		if !isMap {
+			return "", "a filter row can't be read"
+		}
+		var comparison, rowProblem = decompFilterRow(spec, template)
+		if rowProblem != "" {
+			return "", rowProblem
+		}
+		comparisons = append(comparisons, comparison)
+	}
+
+	return " where " + strings.Join(comparisons, fmt.Sprintf(" %s ", convertFilterPrefix(prefix))), ""
+}
+
+func decompFilterRow(spec *contentFilterSpec, template map[string]any) (comparison string, problem string) {
+	for key := range template {
+		if !slices.Contains([]string{"Property", "Operator", "Values", "Removable"}, key) {
+			return "", "a filter row has a setting called " + key
+		}
+	}
+
+	var property, _ = template["Property"].(string)
+	var fieldIdx = slices.IndexFunc(spec.fields, func(f filterField) bool { return f.property == property })
+	if fieldIdx == -1 {
+		return "", "it filters on " + property
+	}
+	var field = spec.fields[fieldIdx]
+
+	var code, isNumber = wholeNumber(template["Operator"])
+	var operators = operatorsFor(field.kind)
+	var operatorIdx = slices.IndexFunc(operators, func(o filterOperator) bool { return o.code == code })
+	if !isNumber || operatorIdx == -1 {
+		return "", "it uses an unknown comparison on " + field.name
+	}
+	var operator = operators[operatorIdx]
+	comparison = fmt.Sprintf("%q %s", field.name, operator.word)
+
+	var values, _ = template["Values"].(map[string]any)
+	var unreadable = "the value for " + field.name + " can't be written in code"
+
+	if operator.period {
+		var number, ok = wholeNumber(values["Number"])
+		var unit, hasUnit = wholeNumber(values["Unit"])
+		var unitIdx = -1
+		for i, u := range filterUnits {
+			if u.code == unit {
+				unitIdx = i
+			}
+		}
+		if !ok || !hasUnit || unitIdx == -1 {
+			return "", unreadable
+		}
+		return fmt.Sprintf("%s %d %s", comparison, number, filterUnits[unitIdx].word), ""
+	}
+
+	var keys []string
+	switch field.kind {
+	case filterDate, filterTimestamp:
+		keys = []string{"Date", "AnotherDate"}
+	case filterBool:
+		keys = []string{"Bool"}
+	case filterChoice:
+		keys = []string{"Enumeration"}
+	case filterPhone:
+		keys = []string{"Phone"}
+	case filterEmail:
+		keys = []string{"Email"}
+	default:
+		keys = []string{"String"}
+	}
+
+	for i := 0; i < operator.count; i++ {
+		var stored, found = values[keys[i]]
+		if !found {
+			return "", "no value is filled in for " + field.name
+		}
+		var written, ok = decompFilterValue(field.kind, stored)
+		if !ok {
+			return "", unreadable
+		}
+		comparison += " " + written
+	}
+
+	return comparison, ""
+}
+
+func decompFilterValue(kind filterKind, stored any) (written string, ok bool) {
+	switch kind {
+	case filterBool:
+		if flag, isBool := stored.(bool); isBool {
+			return strconv.FormatBool(flag), true
+		}
+		var number, isNumber = wholeNumber(stored)
+		return strconv.FormatBool(number == 1), isNumber
+	case filterChoice:
+		var choice, isMap = stored.(map[string]any)
+		if !isMap {
+			return "", false
+		}
+		var name, isText = choice["Value"].(string)
+		if !isText || strings.ContainsAny(name, "{}") {
+			return "", false
+		}
+		return fmt.Sprintf("\"%s\"", escapeString(name)), true
+	case filterDate, filterTimestamp:
+		if date, isDate := stored.(time.Time); isDate {
+			var local = date.In(time.Local)
+			var layout = dateLayouts[1]
+			if local.Hour() == 0 && local.Minute() == 0 {
+				layout = dateLayouts[0]
+			}
+			return fmt.Sprintf("\"%s\"", local.Format(layout)), true
+		}
+		var reference = decompValue(stored)
+		return reference, bareReferenceRegex.MatchString(reference)
+	default:
+		if text, isText := stored.(string); isText {
+			// Braces in typed text would be read back as a variable, so that text is written raw.
+			if strings.ContainsAny(text, "{}") {
+				return fmt.Sprintf("'%s'", strings.ReplaceAll(text, "'", `\'`)), true
+			}
+			return decompValue(text), true
+		}
+		written = decompValue(stored)
+		var quoted = len(written) > 1 && strings.HasPrefix(written, `"`) && strings.HasSuffix(written, `"`)
+		return written, quoted || bareReferenceRegex.MatchString(written)
+	}
+}
+
+func wholeNumber(value any) (number int, ok bool) {
+	switch n := value.(type) {
+	case uint64:
+		return int(n), true
+	case int64:
+		return int(n), true
+	case int:
+		return n, true
+	case float64:
+		return int(n), n == math.Trunc(n)
+	case string:
+		var parsed, err = strconv.Atoi(n)
+		return parsed, err == nil
+	}
+
+	return 0, false
+}
+
+func isTrue(value any) bool {
+	if flag, isBool := value.(bool); isBool {
+		return flag
+	}
+	var number, ok = wholeNumber(value)
+
+	return ok && number == 1
+}
+
+// makeContentFindCode writes an imported Find or Filter action, keeping it whole when code can't express all of it.
+func makeContentFindCode(spec *contentFilterSpec, action *ShortcutAction) string {
+	if actions[spec.find] == nil {
+		checkMissingStandardInclude(&action.WFWorkflowActionIdentifier, false)
+	}
+
+	var call, problem = decompContentFind(spec, action)
+	if problem != "" {
+		return keptAsRaw(action, problem)
+	}
+	var name, _, _ = strings.Cut(call, "(")
+	writeIncludeFor(name)
+
+	return call
+}
+
+/* Keeping what can't be expressed */
+
+// hasFilterRows reports whether an action has a filter that would be lost if it were written without it.
+func hasFilterRows(action *ShortcutAction) bool {
+	var filter, found = action.WFWorkflowActionParameters[contentFilterKey]
+	if !found {
+		return false
+	}
+	var _, rows, ok = filterTable(filter)
+
+	return !ok || len(rows) > 0
+}
+
+// keptAsRaw writes an action whole, with a note saying why, when writing it as a call would drop part of its filter.
+func keptAsRaw(action *ShortcutAction, reason string) string {
+	var advice = "Check this action after compiling."
+	// A raw filter keeps pointing at the old actions, and compiling gives them new identifiers.
+	if readsActionOutput(action.WFWorkflowActionParameters[contentFilterKey]) {
+		advice = "Pick the variables inside its filter again after compiling."
+	}
+	insertCodeComment(fmt.Sprintf("TODO: Kept as a raw action so its filter isn't lost: %s. %s", reason, advice))
+	decompWarning("A filter was kept as a raw action: " + reason)
+
+	return makeRawAction(action)
+}
+
+// readsActionOutput reports whether a stored value uses another action's output anywhere inside it.
+func readsActionOutput(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		if v["OutputUUID"] != nil {
+			return true
+		}
+		for _, item := range v {
+			if readsActionOutput(item) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, readsActionOutput)
+	}
+
+	return false
+}
+
+// isPredicateTable reports whether a raw action's parameter is a content filter, which has to stay a plain dictionary.
+func isPredicateTable(value any) bool {
+	var table, isMap = value.(map[string]any)
+
+	return isMap && table["WFSerializationType"] == predicateTableType
+}
+
+// restorePredicateValues puts back what JSON can't carry: dates come through as text and whole numbers as decimals.
+func restorePredicateValues(key string, value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		for k, item := range v {
+			v[k] = restorePredicateValues(k, item)
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = restorePredicateValues(key, item)
+		}
+	case float64:
+		if v == math.Trunc(v) {
+			return int(v)
+		}
+	case string:
+		if key == "Date" || key == "AnotherDate" {
+			if date, err := time.Parse(time.RFC3339, v); err == nil {
+				return date
+			}
+		}
+	}
+
+	return value
+}

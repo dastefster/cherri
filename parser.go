@@ -1770,6 +1770,7 @@ func collectAction(identifier *string) (value action) {
 	value = makeActionValue(*identifier, arguments)
 
 	advance()
+	value.filter = collectWhereClause(*identifier)
 	return
 }
 
