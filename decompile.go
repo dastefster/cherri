@@ -409,7 +409,9 @@ func defineColors(icon ShortcutIcon, colors map[string]int) {
 var currentVariableValue string
 
 func decompileActions() {
-	for _, action := range shortcut.WFWorkflowActions {
+	for index, action := range shortcut.WFWorkflowActions {
+		// The position itself rather than a running count: a case that continues would leave peekActions behind.
+		actionIndex = index
 		switch action.WFWorkflowActionIdentifier {
 		case "is.workflow.actions.comment":
 			decompComment(&action)
@@ -447,7 +449,6 @@ func decompileActions() {
 		default:
 			decompAction(&action)
 		}
-		actionIndex++
 	}
 }
 
@@ -708,6 +709,9 @@ func decompVariable(action *ShortcutAction) {
 	if !hasVariableName {
 		return
 	}
+	if variableName == "_" && isDiscardedLoopVariable(action) {
+		return
+	}
 	sanitizeIdentifier(&variableName)
 	newCodeLine(fmt.Sprintf("@%s", variableName))
 
@@ -729,6 +733,47 @@ func decompVariable(action *ShortcutAction) {
 
 	currentVariableValue = ""
 	code.WriteRune('\n')
+}
+
+// blockMode returns the control flow mode of an action that is part of an If, Repeat or Menu block.
+func blockMode(action ShortcutAction) (uint64, bool) {
+	switch actionIdentifierEnd(action.WFWorkflowActionIdentifier) {
+	case "conditional", "repeat.each", "repeat.count", "choosefrommenu":
+		var mode, ok = action.WFWorkflowActionParameters["WFControlFlowMode"].(uint64)
+		return mode, ok
+	}
+	return 0, false
+}
+
+// isDiscardedLoopVariable reports whether this is the Set Variable an earlier compiler wrote for `for _` or `repeat _`:
+// named `_`, first in the loop, and set to the loop's own Repeat Item or Repeat Index.
+func isDiscardedLoopVariable(action *ShortcutAction) bool {
+	if actionIndex == 0 {
+		return false
+	}
+	var previous = peekActions(-1)
+	var identifier = actionIdentifierEnd(previous.WFWorkflowActionIdentifier)
+	var mode, inBlock = blockMode(previous)
+	if !inBlock || mode != startStatement || (identifier != "repeat.each" && identifier != "repeat.count") {
+		return false
+	}
+	var input, _ = action.WFWorkflowActionParameters["WFInput"].(map[string]any)
+	var value, _ = input["Value"].(map[string]any)
+	var name, _ = value["VariableName"].(string)
+	return strings.HasPrefix(name, "Repeat Item") || strings.HasPrefix(name, "Repeat Index")
+}
+
+// followsBlockEnd reports whether only Nothing actions separate this action from the end of a block.
+func followsBlockEnd() bool {
+	for back := 1; back <= actionIndex; back++ {
+		var previous = peekActions(-back)
+		if actionIdentifierEnd(previous.WFWorkflowActionIdentifier) == "nothing" {
+			continue
+		}
+		var mode, inBlock = blockMode(previous)
+		return inBlock && mode == endStatement
+	}
+	return false
 }
 
 func decompDictionaryGetValue(action *ShortcutAction) {
@@ -1500,6 +1545,11 @@ func skipDecompAction(action *ShortcutAction) bool {
 		insertCodeComment(fmt.Sprintf("TODO: Get Variable not supported: Assign variable here to '%s'.", varName))
 		decompWarning(fmt.Sprintf("Get variable '%s' is not supported. Set a variable to that value instead if something was depending on it's output.", varName))
 
+		return true
+	}
+
+	// The compiler puts a Nothing after every block, so writing this one out as nothing() would add another each time.
+	if identifier == "nothing" && followsBlockEnd() {
 		return true
 	}
 

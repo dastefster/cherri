@@ -1186,7 +1186,13 @@ func collectRepeat(identifier string) {
 			ident:     group.uuid,
 			valueType: timesType,
 			value:     timesValue,
-		}, token{
+		},
+	)
+
+	// `_` says the loop variable is not wanted, so no Set Variable is made for it. Making one anyway brought it
+	// back on import as `@_ = ...`, which does not compile.
+	if repeatIndexIdentifier != "_" {
+		tokens = append(tokens, token{
 			typeof:    Variable,
 			ident:     repeatIndexIdentifier,
 			valueType: Variable,
@@ -1194,14 +1200,14 @@ func collectRepeat(identifier string) {
 				valueType: Variable,
 				value:     fmt.Sprintf("Repeat Index%s", index),
 			},
-		},
-	)
+		})
 
-	variables[repeatIndexIdentifier] = varValue{
-		variableType: "Variable",
-		valueType:    Integer,
-		value:        repeatIndexIdentifier,
-		repeatItem:   true,
+		variables[repeatIndexIdentifier] = varValue{
+			variableType: "Variable",
+			valueType:    Integer,
+			value:        repeatIndexIdentifier,
+			repeatItem:   true,
+		}
 	}
 
 	repeatIndexDepth++
@@ -1238,7 +1244,13 @@ func collectRepeatEach(identifier string) {
 			ident:     group.uuid,
 			valueType: iterableType,
 			value:     iterableValue,
-		}, token{
+		},
+	)
+
+	// `_` says the loop variable is not wanted, so no Set Variable is made for it. Making one anyway brought it
+	// back on import as `@_ = ...`, which does not compile.
+	if repeatItemIdentifier != "_" {
+		tokens = append(tokens, token{
 			typeof:    Variable,
 			ident:     repeatItemIdentifier,
 			valueType: Variable,
@@ -1246,14 +1258,14 @@ func collectRepeatEach(identifier string) {
 				valueType: Variable,
 				value:     fmt.Sprintf("Repeat Item%s", index),
 			},
-		},
-	)
+		})
 
-	variables[repeatItemIdentifier] = varValue{
-		variableType: "Variable",
-		valueType:    String,
-		value:        repeatItemIdentifier,
-		repeatItem:   true,
+		variables[repeatItemIdentifier] = varValue{
+			variableType: "Variable",
+			valueType:    String,
+			value:        repeatItemIdentifier,
+			repeatItem:   true,
+		}
 	}
 
 	repeatIndexDepth++
