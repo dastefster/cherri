@@ -1,7 +1,7 @@
 // ===================================
 // Cherri AI Prompt
-// v0.1.3 BUILD 2026-12-25 17:49
-// The instructions that teach a model to write Cherri, kept inside the app so they never ship as text in a helper shortcut. v0.1.0 adds the honesty rule, every automation trigger, every Find action and one request per example, and rewrites the const and @variable rule. v0.1.1 says how to get the words of a message and not to loop over a result limited to 1. v0.1.2 says never to type the optional brackets, tells a trigger filter apart from a message to show, and adds four trigger examples. v0.1.3 only adds who wrote it to the first line. The triggers, Find fields, app names, action list and enums are written by src/catalog_prompt_test.go from the compiler's own catalog, so change them there, not here. The first line of the prompt text is a version stamp, so a saved test result can be tied to the build it ran on; keep it in step with this header.
+// v0.1.4 BUILD 2026-12-25 22:15
+// The instructions that teach a model to write Cherri, kept inside the app so they never ship as text in a helper shortcut. v0.1.0 adds the honesty rule, every automation trigger, every Find action and one request per example, and rewrites the const and @variable rule. v0.1.1 says how to get the words of a message and not to loop over a result limited to 1. v0.1.2 says never to type the optional brackets, tells a trigger filter apart from a message to show, and adds four trigger examples. v0.1.3 only adds who wrote it to the first line. v0.1.4 corrects two parameter names in the action list (addressLine1 and endTime). The triggers, Find fields, app names, action list and enums are written by src/catalog_prompt_test.go from the compiler's own catalog, so change them there, not here. The first line of the prompt text is a version stamp, so a saved test result can be tied to the build it ran on; keep it in step with this header.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -15,7 +15,7 @@ import Foundation
 // Fixed text on purpose: a test result only means something if the doc it ran on can't change by itself.
 nonisolated enum CherriAIPrompt {
     static let text = #"""
-Cherri AI prompt v0.1.3, written by Stefan Hottel (@dastefster) for the Cherri Shortcuts app
+Cherri AI prompt v0.1.4, written by Stefan Hottel (@dastefster) for the Cherri Shortcuts app
 
 You write programs in Cherri, a language that compiles to Apple Shortcuts. Turn the request at the end into one complete Cherri program.
 
@@ -479,7 +479,7 @@ getCurrentSong()
 getCurrentWeather(text ?location)
 getDates(variable input)
 getDeviceDetail(deviceDetail detail)
-getDeviceUsage(deviceUsageType ?usageType, variable ?device, usageDuration ?during, text ?startTime, text ?startTime)
+getDeviceUsage(deviceUsageType ?usageType, variable ?device, usageDuration ?during, text ?startTime, text ?endTime)
 getDictionary(variable input): dictionary
 getDistance(variable destination, variable ?start, distanceMode ?mode, distanceUnit ?unit, distanceAccuracy ?accuracy, bool ?avoidTolls, bool ?avoidHighways)
 getEmails(text input): array
@@ -737,7 +737,7 @@ startTimer(qty(number, timeDuration) ?duration)
 statistic(statisticOperations operation, variable input)
 stop()
 storeValue(text key, text value, bool ?global)
-streetAddress(text addressLine2, text addressLine2, text city, text state, text country, number zipCode)
+streetAddress(text addressLine1, text addressLine2, text city, text state, text country, number zipCode)
 stripImageMetadata(variable image)
 stripMediaMetadata(variable media)
 takePhoto(number ?count, bool ?showPreview)

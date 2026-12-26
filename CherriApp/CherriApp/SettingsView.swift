@@ -1,7 +1,7 @@
 // ===================================
 // Settings
-// v0.0.32 BUILD 2026-12-25 17:58
-// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Report an Issue, Contact, Diagnostic Log), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
+// v0.0.33 BUILD 2026-12-25 22:47
+// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Online Documentation, Report an Issue, Contact, Diagnostic Log), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -201,6 +201,9 @@ struct SettingsView: View {
                     SettingsLabel(title: "Documentation", symbol: "text.book.closed.fill", color: .gray)
                 }
                 // Buttons rather than Links, so the title keeps the normal text color instead of turning link blue.
+                Button(action: { openURL(URL(string: "https://cherri-shortcuts.pages.dev")!) }) {
+                    SettingsLabel(title: "Online Documentation", symbol: "network", color: .gray)
+                }
                 Button { showingReport = true } label: {
                     SettingsLabel(title: "Report an Issue", symbol: "flag.fill", color: .green)
                 }

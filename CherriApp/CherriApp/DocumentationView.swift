@@ -1,6 +1,6 @@
 // ===================================
 // Documentation
-// v0.0.20 BUILD 2026-12-25 17:49
+// v0.0.21 BUILD 2026-12-25 22:47
 // In-app reference for everything Cherri Shortcuts does: the editor, the Actions picker, Compile, Export, building with AI, automations, Find actions, third-party app actions, the app's own Shortcuts actions and the Shortcut Log, Settings, and what stays on your device. Content lives in the docTopics array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -150,7 +150,7 @@ let docTopics: [GuideSection] = [
         .text("**Ask Before Exporting** adds a confirmation before Export (off by default). **Show Export Tip** shows the reminder about the Shortcuts icon in the share sheet on every export (off by default; it always appears once, the first time you export)."),
         .text("**Shortcut Log**, under **Shortcut Actions**, opens the log written by the Log Step and Log If actions. The Shortcut Log page explains what's in it."),
         .text("**Reset Editor to Starter Code** replaces everything in the editor with the starter code. It asks first, and it can't be undone."),
-        .text("**Help** has the Guide, this documentation, and a way to see the welcome screen again. **Report an Issue** sends me a report with a note from you. You see everything in it before you send it."),
+        .text("**Help** has the Guide, this documentation, and a way to see the welcome screen again. **Online Documentation** opens the website, which also has a page for every action. **Report an Issue** sends me a report with a note from you. You see everything in it before you send it."),
         .text("**About** shows the app version, the Cherri compiler version and the licenses."),
     ]),
     GuideSection(id: "privacy", title: "Your code and your privacy", symbol: "lock.shield", blocks: [
