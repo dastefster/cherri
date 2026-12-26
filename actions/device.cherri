@@ -38,7 +38,7 @@ action !mac vibrate()
 // [Doc]: Show Control Center: Open the control center on the device.
 action 'com.apple.ShortcutsActions.ShowControlCenterAction' showControlCenter()
 
-// [Doc]: [Battery] Low Power Mode
+// [Doc]: [Battery] Low Power Mode: Low Power Mode saves battery by cutting back on background activity.
 action toggleSet !mac 'lowpowermode.set' LowPowerMode 'OnValue'
 
 // [Doc]: [Battery] Get Battery Level: Get the current level of charge of the device battery.
@@ -76,31 +76,31 @@ enum usageDuration {
     'inBetween',
 }
 
-// [Doc]: [Screen Time] Get Website & App Activity
-action 'com.apple.intelligenceplatform.IntelligencePlatform.IntelligencePlatformDataActionsAppIntentsExtension.CalculateAppUsageIntent' getDeviceUsage(deviceUsageType usageType: 'activityType' = "all", variable ?device: 'selectedDevice', usageDuration during: 'during' = "today", text ?startTime: 'startTime', text ?startTime: 'endTime')
+// [Doc]: [Screen Time] Get Website & App Activity: Gets how you've used apps and websites. `during` picks the time period, and `startTime` and `endTime` are for when you choose your own dates.
+action 'com.apple.intelligenceplatform.IntelligencePlatform.IntelligencePlatformDataActionsAppIntentsExtension.CalculateAppUsageIntent' getDeviceUsage(deviceUsageType usageType: 'activityType' = "all", variable ?device: 'selectedDevice', usageDuration during: 'during' = "today", text ?startTime: 'startTime', text ?endTime: 'endTime')
 
-// [Doc]: [Connectivity] Airplane Mode
+// [Doc]: [Connectivity] Airplane Mode: Airplane Mode turns off your device's wireless signals for flights.
 action toggleSet 'airplanemode.set' AirplaneMode 'OnValue'
 
-// [Doc]: [Connectivity] Bluetooth
+// [Doc]: [Connectivity] Bluetooth: Bluetooth connects your device to things like headphones, keyboards, and cars.
 action toggleSet 'bluetooth.set' Bluetooth 'OnValue'
 
-// [Doc]: [Connectivity] Wifi
+// [Doc]: [Connectivity] Wifi: Wi-Fi connects your device to a wireless network.
 action toggleSet 'wifi.set' Wifi 'OnValue'
 
-// [Doc]: [Connectivity] Cellular Data
+// [Doc]: [Connectivity] Cellular Data: Cellular Data lets apps get online without Wi-Fi.
 action toggleSet 'cellulardata.set' CellularData 'OnValue'
 
-// [Doc]: [Display] Set Brightness
+// [Doc]: [Display] Set Brightness: Sets the screen brightness, from 0 (darkest) to 1 (brightest).
 action setBrightness(float brightness: 'WFBrightness')
 
-// [Doc]: [Display] Orientation Lock
+// [Doc]: [Display] Orientation Lock: Orientation Lock keeps the screen from turning when you rotate your device.
 action toggleSet !mac 'orientationlock.set' OrientationLock 'OnValue'
 
-// [Doc]: Set Volume
+// [Doc]: Set Volume: Sets the device's volume, from 0 (silent) to 1 (loudest).
 action setVolume(float volume: 'WFVolume')
 
-// [Doc]: [Personal Hotspot] Personal Hotspot
+// [Doc]: [Personal Hotspot] Personal Hotspot: Personal Hotspot shares your cellular connection with other devices. After it turns on, they can only find it for a short time, to save battery.
 action toggleSet !mac 'personalhotspot.set' Hotspot
 
 // [Doc]: [Passwords] Search Passwords: Searches passwords in the Passwords app.

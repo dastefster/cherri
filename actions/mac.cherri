@@ -27,7 +27,7 @@ action mac v15 'makediskimage' makeSizedDiskImage(text name: 'VolumeName', varia
     "SizeToFit": false
 }
 
-// [Doc]: [Device] Start Screensaver
+// [Doc]: [Device] Start Screensaver: Starts the Mac's screen saver.
 action mac startScreensaver()
 
 // [Doc]: [Device] Sleep: Puts the Mac to sleep.
@@ -41,7 +41,7 @@ enum screenshotSelection {
 	'Custom',
 }
 
-// [Doc]: Take Interactive Screenshot
+// [Doc]: Take Interactive Screenshot: Lets you pick a window or drag over an area to take a screenshot of it.
 action mac 'takescreenshot' takeInteractiveScreenshot(screenshotSelection ?selection: 'WFTakeScreenshotActionInteractiveSelectionType' = "Window") {
 	"WFTakeScreenshotScreenshotType": "Interactive"
 }
@@ -78,11 +78,11 @@ enum windowSize {
 // [Doc]: [Windows] Resize Window: Resize a window to defined size.
 action mac resizeWindow(variable window: 'WFWindow', windowSize configuration: 'WFConfiguration')
 
-// [Doc]: [Scripts] Run Shell Script
+// [Doc]: [Scripts] Run Shell Script: Runs a shell script, starting in your home folder. `input` goes to the script the way `inputMode` says.
 action mac runShellScript(text script: 'Script', variable ?input: 'Input', text ?shell: 'Shell' = "/bin/zsh", text ?inputMode: 'InputMode' = "to stdin")
 
-// [Doc]: [Scripts] Run Apple Script
+// [Doc]: [Scripts] Run Apple Script: Runs an AppleScript.
 action mac runAppleScript(rawtext script: 'Script', variable ?input: 'Input')
 
-// [Doc]: [Scripts] Run JavaScript for Automation
+// [Doc]: [Scripts] Run JavaScript for Automation: Runs a JavaScript for Automation (JXA) script, which can control Mac apps.
 action mac 'runjavascriptforautomation' runJSAutomation(text script: 'Script', variable ?input: 'Input')

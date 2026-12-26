@@ -79,16 +79,16 @@ enum fileDetail {
 // [Doc]: [Files & Folders] Get File Detail: Get a detail about a file.
 action 'properties.files' getFileDetail(variable file: 'WFInput', fileDetail detail: 'WFContentItemPropertyName')
 
-// [Doc]: [Files & Folders] Get Selected
+// [Doc]: [Files & Folders] Get Selected: Gets the files that are selected in Finder.
 action 'finder.getselectedfiles' getSelectedFiles()
 
 // [Doc]: [Files & Folders] Get Folder Contents: Get contents of a folder.
 action 'file.getfoldercontents' getFolderContents(&variable folder: 'WFFolder', bool ?recursive: 'Recursive' = false)
 
-// [Doc]: [Files & Folders] Reveal in Finder
+// [Doc]: [Files & Folders] Reveal in Finder: Opens Finder with the files selected.
 action 'file.reveal' reveal(&variable files: 'WFFile')
 
-// [Doc]: [Files & Folders] Rename File
+// [Doc]: [Files & Folders] Rename File: Renames a file.
 action 'file.rename' rename(&variable file: 'WFFile', text newName: 'WFNewFilename')
 
 // [Doc]: [Files & Folders] Save File Prompt: Prompt the user to choose a location to save the file.
@@ -166,8 +166,8 @@ enum QRCodeErrorCorrection {
 	'High',
 }
 
-// [Doc]: [QR Codes] Make QR Code
+// [Doc]: [QR Codes] Make QR Code: Creates a QR code from text or a link. Higher error correction still scans when part of the code is covered, but makes it denser.
 action 'generatebarcode' makeQRCode(text input: 'WFText', QRCodeErrorCorrection ?errorCorrection: 'WFQRErrorCorrectionLevel' = "Medium", color foregroundColor: 'WFQRForegroundColor' = color(0.0,0.0,0.0,1.0), color backgroundColor: 'WFQRBackgroundColor' = color(2.0,2.0,2.0,1.0))
 
-// [Doc]: Convert to USDZ
+// [Doc]: Convert to USDZ: Converts a 3D model to a USDZ file.
 action mac 'com.apple.HydraUSDAppIntents.ConvertToUSDZ' convertToUSDZ(variable file)

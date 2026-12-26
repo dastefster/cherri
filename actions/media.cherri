@@ -2,10 +2,10 @@
 Media Actions
 */
 
-// [Doc]: Search App Store
+// [Doc]: Search App Store: Searches the App Store and returns the apps it finds.
 action searchAppStore(text query: 'WFSearchTerm')
 
-// [Doc]: Show In iTunes
+// [Doc]: Show In iTunes: Shows an App Store app or iTunes product in a store page. Works well with `searchAppStore`.
 action 'showinstore' showIniTunes(variable product: 'WFProduct')
 
 enum audioQuality {
@@ -83,18 +83,18 @@ enum recordingStart {
 	'Immediately',
 }
 
-// [Doc]: [Camera] Take Photo: Prompt the user to start recording a video.
+// [Doc]: [Camera] Take Video: Prompt the user to start recording a video.
 action takeVideo(
     cameraOrientation ?camera: 'WFCameraCaptureDevice' = "Front",
     videoQuality ?quality: 'WFCameraCaptureQuality' = "High",
     recordingStart ?recordingStart: 'WFRecordingStart' = "Immediately"
 )
 
-// [Doc]: Take Screenshot
+// [Doc]: Take Screenshot: Takes a screenshot of the whole screen. On a Mac with more than one display, `mainMonitorOnly` captures just the main one.
 action takeScreenshot(bool ?mainMonitorOnly: 'WFTakeScreenshotMainMonitorOnly' = false) {
 	"WFTakeScreenshotScreenshotType": "Full Screen"
 }
-// [Doc]: [Podcasts] Search Podcasts
+// [Doc]: [Podcasts] Search Podcasts: Searches Apple Podcasts and returns the shows it finds.
 action searchPodcasts(text query: 'WFSearchTerm')
 
 enum podcastDetail {
@@ -109,22 +109,22 @@ enum podcastDetail {
 	'Name',
 }
 
-// [Doc]: [Podcasts] Get Podcast Detail
+// [Doc]: [Podcasts] Get Podcast Detail: Gets one detail about a podcast, such as its feed URL or episode count.
 action 'properties.podcastshow' getPodcastDetail(variable podcast: 'WFInput', podcastDetail detail: 'WFContentItemPropertyName')
 
 // [Doc]: [Podcasts] Get Podcasts: Get users podcasts.
 action 'getpodcastsfromlibrary' getPodcasts()
 
-// [Doc]: [Podcasts] Play Podcast
+// [Doc]: [Podcasts] Play Podcast: Plays a podcast in the Podcasts app.
 action playPodcast(variable podcast: 'WFPodcastShow')
 
 
-// [Doc]: [Metadata] Strip Media Metadata
+// [Doc]: [Metadata] Strip Media Metadata: Clears details like the title, artist, and artwork from an audio or video file.
 action 'encodemedia' stripMediaMetadata(variable media: 'WFMedia') {
 	"Metadata": true
 }
 
-// [Doc]: [Metadata] Set Media Metadata
+// [Doc]: [Metadata] Set Media Metadata: Sets details like the title, artist, and artwork of an audio or video file.
 action 'encodemedia' setMetadata(
     variable media: 'WFMedia',
     variable ?artwork: 'WFMetadataArtwork',
@@ -160,5 +160,5 @@ action 'encodemedia' encodeVideo(variable video: 'WFMedia', encodeVideoSizes ?si
 // [Doc]: [Video Editing] Trim Video: Prompts the user to trim the video.
 action trimVideo(variable video: 'WFInputMedia')
 
-// [Doc]: [Voice Memos] Search Voice Memos
+// [Doc]: [Voice Memos] Search Voice Memos: Searches your recordings in Voice Memos.
 action 'com.apple.VoiceMemos.SearchRecordings' searchVoiceMemos(text search: 'searchPhrase'): array

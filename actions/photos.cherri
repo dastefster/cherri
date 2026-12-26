@@ -2,40 +2,40 @@
 Photos Actions
 */
 
-// [Doc]: Create Album
+// [Doc]: Create Album: Creates an album in Photos, with photos and videos in it if you pass `images`.
 action 'photos.createalbum' createAlbum(text name: 'AlbumName', variable ?images: 'WFInput')
 
 // [Doc]: Rename Album (Legacy): Renames an album on iOS 26 and earlier. iOS 27 replaced the action, use renameAlbum.
 action v26< renameAlbumLegacy(variable album: 'album', text newTitle: 'title')
 
-// [Doc]: Search Photos
+// [Doc]: Search Photos: Searches your photo library for what you describe.
 action 'com.apple.mobileslideshow.PhotosSearchAssistantIntent' searchPhotos(text criteria: 'criteria'): array
 
-// [Doc]: Delete Photos
+// [Doc]: Delete Photos: Deletes photos and videos from your photo library.
 action deletePhotos(variable photos)
 
-// [Doc]: Get Last Import
+// [Doc]: Get Last Import: Gets the photos and videos from your most recent import.
 action 'getlatestphotoimport' getLastImport()
 
-// [Doc]: Get Latest Bursts
+// [Doc]: Get Latest Bursts: Gets your most recent burst photos. `count` is how many.
 action getLatestBursts(number count: 'WFGetLatestPhotoCount')
 
-// [Doc]: Get Latest Live Photos
+// [Doc]: Get Latest Live Photos: Gets your most recent Live Photos. `count` is how many.
 action 'getlatestlivephotos' getLatestLivePhotos(number count: 'WFGetLatestPhotoCount')
 
-// [Doc]: Get Latest Screenshots
+// [Doc]: Get Latest Screenshots: Gets your most recent screenshots. `count` is how many.
 action 'getlastscreenshot' getLatestScreenshots(number count: 'WFGetLatestPhotoCount')
 
-// [Doc]: Get Latest Photos
+// [Doc]: Get Latest Photos: Gets your most recent photos. `count` is how many. Turn off `includeScreenshots` to skip screenshots.
 action 'getlastphoto' getLatestPhotos(number count: 'WFGetLatestPhotoCount', bool ?includeScreenshots: 'WFGetLatestPhotosActionIncludeScreenshots' = true)
 
-// [Doc]: Get Latest Videos
+// [Doc]: Get Latest Videos: Gets your most recent videos. `count` is how many.
 action 'getlastvideo' getLatestVideos(number count: 'WFGetLatestPhotoCount')
 
-// [Doc]: Remove Photo from Album
+// [Doc]: Remove Photo from Album: Takes a photo or video out of an album.
 action 'removefromalbum' removeFromAlbum(variable photo: 'WFInput', text album: 'WFRemoveAlbumSelectedGroup')
 
-// [Doc]: Save Photo to Album
+// [Doc]: Save Photo to Album: Saves a photo or video to your photo library. Leave out `album` to save it to Recents.
 action 'savetocameraroll' savePhoto(variable image: 'WFInput', text ?album: 'WFCameraRollSelectedGroup' = "Recents")
 
 // [Doc]: Select Photos: Prompt the user to select from their photo library.

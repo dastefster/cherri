@@ -1265,8 +1265,9 @@ var actions = map[string]*actionDefinition{
 	},
 	"openCustomXCallbackURL": {
 		doc: selfDoc{
-			title:    "Open Custom X-Callback URL",
-			category: "web",
+			title:       "Open Custom X-Callback URL",
+			description: "Opens a callback URL for an app that doesn't use the standard x-success, x-cancel, and x-error names. Give the names it uses instead.",
+			category:    "web",
 		},
 		identifier: "openxcallbackurl",
 		parameters: []parameterDefinition{
@@ -1320,8 +1321,9 @@ var actions = map[string]*actionDefinition{
 	},
 	"createShortcutLink": {
 		doc: selfDoc{
-			title:    "Create Shortcut Link",
-			category: "shortcuts",
+			title:       "Create Shortcut Link",
+			description: "Creates an iCloud link that shares a shortcut.",
+			category:    "shortcuts",
 		},
 		appIdentifier: "com.apple.shortcuts",
 		identifier:    "CreateShortcutiCloudLinkAction",
@@ -1337,6 +1339,7 @@ var actions = map[string]*actionDefinition{
 	"getWindows": {
 		doc: selfDoc{
 			title:       "Get Windows",
+			description: "Gets the windows open on your Mac.",
 			category:    "mac",
 			subcategory: "Windows",
 		},
@@ -1405,6 +1408,7 @@ var actions = map[string]*actionDefinition{
 	"convertMeasurement": {
 		doc: selfDoc{
 			title:       "Convert Measurement",
+			description: "Converts a measurement to another unit of the same kind, such as kilometers to miles.",
 			category:    "math",
 			subcategory: "Measurement",
 		},
@@ -1472,6 +1476,7 @@ var actions = map[string]*actionDefinition{
 	"measurement": {
 		doc: selfDoc{
 			title:       "Create Measurement",
+			description: "Creates a measurement from a number and a unit, such as 5 km.",
 			category:    "math",
 			subcategory: "Measurement",
 		},
@@ -1537,8 +1542,9 @@ var actions = map[string]*actionDefinition{
 	},
 	"makeVCard": {
 		doc: selfDoc{
-			title:    "Make VCard",
-			category: "builtin",
+			title:       "Make VCard",
+			description: "Writes a contact card (vCard) as text, with a title, a subtitle, and an optional picture. Shortcuts often use these as menu items with icons.",
+			category:    "builtin",
 		},
 		identifier: "gettext",
 		parameters: []parameterDefinition{
@@ -1627,8 +1633,9 @@ var actions = map[string]*actionDefinition{
 	},
 	"updateContact": {
 		doc: selfDoc{
-			title:    "Update Contact",
-			category: "contacts",
+			title:       "Update Contact",
+			description: "Changes one detail of a contact, such as the company or job title.",
+			category:    "contacts",
 		},
 		identifier:    "setters.contacts",
 		defaultAction: true,

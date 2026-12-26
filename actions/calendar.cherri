@@ -188,13 +188,13 @@ action 'filter.reminders' filterReminders(
 // [Doc]: [Reminders] Get Upcoming Reminders: Get the reminders that are coming up.
 action 'getupcomingreminders' getUpcomingReminders(): array
 
-// [Doc]: [Reminders] Open Reminders List
+// [Doc]: [Reminders] Open Reminders List: Opens a list in the Reminders app.
 action 'reminders.showlist' openRemindersList(variable ?list: 'WFList')
 
-// [Doc]: [Reminders] Add Quick Reminder
+// [Doc]: [Reminders] Add Quick Reminder: Opens the Quick Reminder view so you can type a new reminder.
 action 'addquickreminder' addQuickReminder()
 
-// [Doc]: [Reminders] Remove Reminders
+// [Doc]: [Reminders] Remove Reminders: Deletes reminders for good. Shortcuts asks you to confirm first.
 action removeReminders(variable reminders: 'WFInputReminders')
 
 // [Doc]: [Alarms] Get Alarms: Returns all of the alarms on the device.

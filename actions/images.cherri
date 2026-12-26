@@ -7,7 +7,7 @@ enum imageCombineMode {
     'In a Grid'
 }
 
-// [Doc]: [Image Editing] Combine Images
+// [Doc]: [Image Editing] Combine Images: Combines images into one, side by side, stacked, or in a grid. `spacing` sets the gap between them.
 action combineImages(variable images: 'WFInput', imageCombineMode ?mode: 'WFImageCombineMode' = "Vertically", number ?spacing: 'WFImageCombineSpacing' = 1)
 
 enum cropImagePosition {
@@ -19,7 +19,7 @@ enum cropImagePosition {
 	'Custom',
 }
 
-// [Doc]: [Image Editing] Crop Image
+// [Doc]: [Image Editing] Crop Image: Crops an image to a smaller rectangle. To choose the exact spot, set `position` to `Custom` and use `customPositionX` and `customPositionY`.
 action 'image.crop' cropImage(variable image: 'WFInput', text ?width: 'WFImageCropWidth' = "100", text ?height: 'WFImageCropHeight' = "100", cropImagePosition ?position: 'WFImageCropPosition' = "Center", text ?customPositionX: 'WFImageCropX', text ?customPositionY: 'WFImageCropY')
 
 enum flipImageDirection {
@@ -27,7 +27,7 @@ enum flipImageDirection {
 	'Vertical',
 }
 
-// [Doc]: [Image Editing] Flip Image
+// [Doc]: [Image Editing] Flip Image: Flips an image horizontally or vertically.
 action 'image.flip' flipImage(variable image: 'WFInput', flipImageDirection direction: 'WFImageFlipDirection')
 
 enum maskImageType {
@@ -73,20 +73,20 @@ action 'overlayimageonimage' customImageOverlay(
 	"WFShouldShowImageEditor": false
 }
 
-// [Doc]: [Image Editing] Resize Image
+// [Doc]: [Image Editing] Resize Image: Resizes an image to a width and height in pixels. Leave out `height` to keep the image's proportions.
 action 'image.resize' resizeImage(variable image: 'WFImage', text width: 'WFImageResizeWidth', text ?height: 'WFImageResizeHeight')
 
-// [Doc]: [Image Editing] Resize Image By Percent
+// [Doc]: [Image Editing] Resize Image By Percent: Resizes an image to a percentage of its current size.
 action 'image.resize' resizeImageByPercent(variable image: 'WFImage', text percentage: 'WFImageResizePercentage') {
 	"WFImageResizeKey": "Percentage"
 }
 
-// [Doc]: [Image Editing] Resize Image By Longest Edge
+// [Doc]: [Image Editing] Resize Image By Longest Edge: Resizes an image so its longest side is `length` pixels, and keeps its proportions.
 action 'image.resize' resizeImageByLongestEdge(variable image: 'WFImage', text length: 'WFImageResizeLength') {
 	"WFImageResizeKey": "Longest Edge"
 }
 
-// [Doc]: [Image Editing] Remove Image Background
+// [Doc]: [Image Editing] Remove Image Background: Removes the background from an image. Turn on `crop` to trim the empty space around what's left.
 action 'image.removebackground' removeBackground(variable image: 'WFInput', bool ?crop: 'WFCropToBounds' = false)
 
 // [Doc]: [Image Editing] Rotate Media: Rotate an image or a video
@@ -109,7 +109,7 @@ action 'image.convert' convertToJPEG(variable image: 'WFInput', number ?compress
 	"WFImageFormat": "JPEG"
 }
 
-// [Doc]: [Image Editing] Strip Image Metadata
+// [Doc]: [Image Editing] Strip Image Metadata: Removes the hidden details from an image, such as where the photo was taken.
 action 'image.convert' stripImageMetadata(variable image: 'WFInput') {
 	"WFImageFormat": "Match Input",
 	"WFImagePreserveMetadata": false
@@ -143,16 +143,16 @@ enum imageDetail {
 // [Doc]: [Image Editing] Get Image Detail: Get a detail about an image.
 action 'properties.images' getImageDetail(variable image: 'WFInput', imageDetail detail: 'WFContentItemPropertyName')
 
-// [Doc]: [Image Editing] Make Image from Rich Text
+// [Doc]: [Image Editing] Make Image from Rich Text: Makes an image from rich text, web content, or a link.
 action makeImageFromRichText(variable pdf: 'WFInput', text width: 'WFWidth', text height: 'WFHeight')
 
-// [Doc]: [Image Editing] Extract Image Text
+// [Doc]: [Image Editing] Extract Image Text: Gets the text in an image.
 action 'extracttextfromimage' extractImageText(variable image: 'WFImage'): text
 
 // [Doc]: [Image Editing] Get Images: Detect images in input
 action 'detect.images' getImages(variable input: 'WFInput'): array
 
-// [Doc]: [GIFs] Make GIF
+// [Doc]: [GIFs] Make GIF: Makes an animated GIF from images or a video. `delay` is how many seconds each image shows.
 action makeGIF(variable input: 'WFInput', text ?delay: 'WFMakeGIFActionDelayTime' = "0.3", number ?loops: 'WFMakeGIFActionLoopCount', text ?width: 'WFMakeGIFActionManualSizeWidth', text ?height: 'WFMakeGIFActionManualSizeHeight') {
 	"WFMakeGIFActionAutoSize": true,
 	"WFMakeGIFActionLoopEnabled": true
@@ -168,7 +168,7 @@ action 'addframetogif' addToGIF(
     text ?height: 'WFGIFManualSizeHeight'
 )
 
-// [Doc]: [GIFs] Make Video From GIF
+// [Doc]: [GIFs] Make Video From GIF: Converts an animated GIF into a video. `loops` is how many times the GIF plays.
 action makeVideoFromGIF(variable gif: 'WFInputGIF', number ?loops: 'WFMakeVideoFromGIFActionLoopCount' = 1)
 
 // [Doc]: [GIFs] Get Image Frames: Get frames from a GIF.

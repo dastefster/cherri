@@ -40,7 +40,7 @@ action 'urlencode' urlDecode(text input: 'WFInput'): text {
 	"WFEncodeMode": "Decode"
 }
 
-// [Doc]: [URLs] Open X-Callback URL
+// [Doc]: [URLs] Open X-Callback URL: Opens another app with an x-callback URL and waits for it to answer. Shortcuts adds the success, cancel, and error parts itself.
 action 'openxcallbackurl' openXCallbackURL(text url: 'WFXCallbackURL')
 
 // [Doc]: [Safari] Get Current URL: Get current URL in Safari.
@@ -124,7 +124,7 @@ action default downloadURL(text url: 'WFURL', dictionary! ?headers: 'WFHTTPHeade
 	"WFHTTPMethod": "GET"
 }
 
-// [Doc]: [HTTP] Form Request: Send a `method` request to `url` with `body` and optional `headers.
+// [Doc]: [HTTP] Form Request: Send a `method` request to `url` with `body` and optional `headers`.
 action 'downloadurl' formRequest(
     text url: 'WFURL',
     HTTPMethod ?method: 'WFHTTPMethod',
@@ -134,7 +134,7 @@ action 'downloadurl' formRequest(
     "WFHTTPBodyType": "Form"
 }
 
-// [Doc]: [HTTP] JSON Request: Send a `method` JSON request to `url` with `body` and optional `headers.
+// [Doc]: [HTTP] JSON Request: Send a `method` JSON request to `url` with `body` and optional `headers`.
 action 'downloadurl' jsonRequest(
     text url: 'WFURL',
     HTTPMethod ?method: 'WFHTTPMethod',
@@ -144,7 +144,7 @@ action 'downloadurl' jsonRequest(
     "WFHTTPBodyType": "JSON"
 }
 
-// [Doc]: [HTTP] File Request: Send a `method` file request to `url` with `body` and optional `headers.
+// [Doc]: [HTTP] File Request: Send a `method` file request to `url` with `body` and optional `headers`.
 action 'downloadurl' fileRequest(
     text url: 'WFURL',
     HTTPMethod ?method: 'WFHTTPMethod',

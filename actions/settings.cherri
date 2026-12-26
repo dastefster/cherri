@@ -9,7 +9,7 @@ enum FocusUntil {
     'Event Ends'
 }
 
-// [Doc]: [Notifications] Turn On Do Not Disturb
+// [Doc]: [Notifications] Turn On Do Not Disturb: Turns on Do Not Disturb, which silences calls and notifications.
 action 'dnd.set' DNDOn() {
 	"Enabled": 1,
 	"FocusModes": {
@@ -18,7 +18,7 @@ action 'dnd.set' DNDOn() {
 	}
 }
 
-// [Doc]: [Notifications] Turn Off Do Not Disturb
+// [Doc]: [Notifications] Turn Off Do Not Disturb: Turns off Do Not Disturb.
 action 'dnd.set' DNDOff() {
 	"Enabled": 0,
 	"FocusModes": {
@@ -27,7 +27,7 @@ action 'dnd.set' DNDOff() {
 	}
 }
 
-// [Doc]: [Notifications] Toggle Do Not Disturb
+// [Doc]: [Notifications] Toggle Do Not Disturb: Turns Do Not Disturb on if it's off, or off if it's on.
 action 'dnd.set' toggleDND() {
     "Operation": "Toggle",
     "FocusModes": {
@@ -42,13 +42,13 @@ action 'dnd.getfocus' getFocusMode()
 // [Doc]: [Multitasking] Get Multitasking Mode: Get the current multitasking mode.
 action v26 'com.apple.ShortcutsActions.GetMultitaskingModeAction' getMultitaskingMode(): text
 
-// [Doc]: [Appearance] Set Appearance to Light
+// [Doc]: [Appearance] Set Appearance to Light: Switches the device to Light Mode.
 action 'appearance' lightMode() {
 	"operation": "set",
 	"style": "light"
 }
 
-// [Doc]: [Appearance] Set Appearance to Dark
+// [Doc]: [Appearance] Set Appearance to Dark: Switches the device to Dark Mode.
 action default 'appearance' darkMode() {
 	"operation": "set",
 	"style": "dark"
@@ -65,16 +65,16 @@ action !mac v16.2 'posters.get' getWallpaper() {
 	"WFPosterType": "Current"
 }
 
-// [Doc]: [Appearance] Toggle Appearance
+// [Doc]: [Appearance] Toggle Appearance: Switches between Light Mode and Dark Mode.
 action 'appearance' toggleAppearance() {
     "operation": "toggle"
 }
 
-// [Doc]: [Display] Night Shift
+// [Doc]: [Display] Night Shift: Night Shift makes the screen's colors warmer, which is easier on your eyes at night.
 action toggleSet 'nightshift.set' NightShift 'OnValue'
 
-// [Doc]: [Display] True Tone
+// [Doc]: [Display] True Tone: True Tone adjusts the screen's colors to match the light around you.
 action toggleSet 'truetone.set' TrueTone 'OnValue'
 
-// [Doc]: Stage Manager
+// [Doc]: Stage Manager: Stage Manager keeps the window you're using in the center and your other windows to the side. `showDock` and `showRecentApps` choose what stays visible around it.
 action toggleSet 'stagemanager.set' StageManager(bool showDock: 'showDock' = true, bool showRecentApps: 'showRecentApps' = true)

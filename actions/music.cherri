@@ -64,7 +64,7 @@ action 'pausemusic' pause() {
 	"WFPlayPauseBehavior": "Pause"
 }
 
-// [Doc]: [Playback] Toggle Play/Pause
+// [Doc]: [Playback] Toggle Play/Pause: Plays or pauses whatever is playing.
 action 'pausemusic' togglePlayPause() {
 	"WFPlayPauseBehavior": "Play/Pause"
 }
@@ -91,7 +91,7 @@ action 'addmusictoupnext' playNext(variable music: 'WFMusic') {
 	"WFWhenToPlay": "Next"
 }
 
-// [Doc]: [Playback] Play Next: Add music to the end of the queue.
+// [Doc]: [Playback] Play Later: Add music to the end of the queue.
 action 'addmusictoupnext' playLater(variable music: 'WFMusic') {
 	"WFWhenToPlay": "Later"
 }
@@ -99,7 +99,7 @@ action 'addmusictoupnext' playLater(variable music: 'WFMusic') {
 // [Doc]: [Playback] Clear Up Next: Clear the queue.
 action clearUpNext()
 
-// [Doc]: [Playlists] Add to Playlist
+// [Doc]: [Playlists] Add to Playlist: Adds songs to one of your playlists.
 action addToPlaylist(text playlistName: 'WFPlaylistName', variable songs: 'WFInput')
 
 // [Doc]: [Playlists] Get Playlist: Gets songs from a playlist

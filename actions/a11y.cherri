@@ -24,7 +24,7 @@ enum backgroundSound {
 // [Doc]: Set Background Sound: Set the background sound that plays.
 action 'com.apple.UniversalAccess.UASettingsShortcuts.UASetBackgroundSoundIntent' setBackgroundSound(backgroundSound ?sound: 'backgroundSound' = "BalancedNoise")
 
-// [Doc]: Set Background Sound Volume
+// [Doc]: Set Background Sound Volume: Sets how loud Background Sounds plays.
 action 'com.apple.UniversalAccess.UASettingsShortcuts.UASetBackgroundSoundsVolumeIntent' setBackgroundSoundsVolume(number volume: 'volumeValue')
 
 enum textSizes {
@@ -51,73 +51,73 @@ enum soundRecognitionOperations {
 	'toggle',
 }
 
-// [Doc]: [Hearing] Set Sound Recognition
+// [Doc]: [Hearing] Set Sound Recognition: Turns on, pauses, or toggles Sound Recognition, which listens for sounds like alarms and doorbells and lets you know when it hears one.
 action !mac v18 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleSoundDetectionIntent' setSoundRecognition(soundRecognitionOperations ?operation = "activate")
 
-// [Doc]: [Magnifier] Describe This
+// [Doc]: [Magnifier] Describe This: Opens Magnifier and describes what the camera sees.
 action !mac v18 'com.apple.Magnifier.DescribeThisIntent' magnifierDescribe()
 
-// [Doc]: [Magnifier] Open Reader
+// [Doc]: [Magnifier] Open Reader: Opens Reader in Magnifier, which makes printed text easier to read.
 action !mac v18 'com.apple.Magnifier.ReaderModeIntent' magnifierReader()
 
-// [Doc]: [Magnifier] Start Point & Speak
+// [Doc]: [Magnifier] Start Point & Speak: Starts Point and Speak in Magnifier, which reads aloud the text you point to.
 action !mac v18 'com.apple.Magnifier.PointAndSpeakIntent' magnifierPointAndSpeak()
 
-// [Doc]: [Hearing] Background Sounds
+// [Doc]: [Hearing] Background Sounds: Background Sounds plays calming audio, like rain or ocean waves, to mask noise around you.
 action toggleSet 'com.apple.UniversalAccess.AXSettingsShortcuts.AXToggleBackgroundSoundsIntent' BackgroundSounds
 
-// [Doc]: [Hearing] Media Background Sounds
+// [Doc]: [Hearing] Media Background Sounds: Keeps Background Sounds playing while you listen to music or watch videos.
 action toggleSet 'com.apple.UniversalAccess.AXSettingsShortcuts.AXToggleBackgroundSoundsIntent' MediaBackgroundSounds {
     "setting": "whenMediaIsPlaying"
 }
 
-// [Doc]: Auto Answer Calls
+// [Doc]: Auto Answer Calls: Auto-Answer Calls picks up incoming calls for you after a set time.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleAutoAnswerCallsIntent' AutoAnswerCalls
 
-// [Doc]: [Vision] Classic Invert
+// [Doc]: [Vision] Classic Invert: Classic Invert flips every color on the screen, including photos.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleClassicInvertIntent' ClassicInvert
 
-// [Doc]: [Hearing] Closed Captions SDH
+// [Doc]: [Hearing] Closed Captions SDH: Shows closed captions, or subtitles for the deaf and hard of hearing, when a video has them.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleCaptionsIntent' ClosedCaptionsSDH
 
-// [Doc]: [Vision] Color Filters
+// [Doc]: [Vision] Color Filters: Color Filters changes the screen's colors to make them easier to tell apart.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleColorFiltersIntent' ColorFilters
 
-// [Doc]: [Vision] Contrast
+// [Doc]: [Vision] Contrast: Increase Contrast makes text and buttons stand out more from what's behind them.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleContrastIntent' Contrast
 
-// [Doc]: [Hearing] LED Flash
+// [Doc]: [Hearing] LED Flash: Flashes the camera's light when you get a call or notification.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleLEDFlashIntent' LEDFlash
 
-// [Doc]: [Hearing] Left-Right Balance
+// [Doc]: [Hearing] Left-Right Balance: Shifts sound toward the left or right side.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXSetLeftRightBalanceIntent' LeftRightBalance(number ?value: 'value')
 
-// [Doc]: [Hearing] Live Captions
+// [Doc]: [Hearing] Live Captions: Live Captions turns speech into text on the screen as you hear it.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleLiveCaptionsIntent' LiveCaptions
 
-// [Doc]: [Hearing] Mono Audio
+// [Doc]: [Hearing] Mono Audio: Mono Audio plays the same sound on the left and right, so you don't miss anything with one ear.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleMonoAudioIntent' MonoAudio
 
-// [Doc]: [Vision] Reduce Motion
+// [Doc]: [Vision] Reduce Motion: Reduce Motion cuts down on animations, like the zoom when you open an app.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleReduceMotionIntent' ReduceMotion
 
-// [Doc]: [Vision] Reduce Transparency
+// [Doc]: [Vision] Reduce Transparency: Reduce Transparency makes see-through backgrounds more solid, so text is easier to read.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleTransparencyIntent' ReduceTransparency
 
-// [Doc]: [Vision] Smart Invert
+// [Doc]: [Vision] Smart Invert: Smart Invert flips the screen's colors but leaves photos, videos, and some dark apps alone.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleSmartInvertIntent' SmartInvert
 
-// [Doc]: Switch Control
+// [Doc]: Switch Control: Switch Control lets you use your device with one or more switches.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleSwitchControlIntent' SwitchControl
 
-// [Doc]: [Vision] Voice Control
+// [Doc]: [Vision] Voice Control: Voice Control lets you use your device by speaking.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleVoiceControlIntent' VoiceControl
 
-// [Doc]: [Vision] VoiceOver
+// [Doc]: [Vision] VoiceOver: VoiceOver reads aloud what's on the screen.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleVoiceOverIntent' VoiceOver
 
-// [Doc]: [Vision] White Point
+// [Doc]: [Vision] White Point: Reduce White Point makes bright colors less intense.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleWhitePointIntent' WhitePoint
 
-// [Doc]: [Vision] Zoom
+// [Doc]: [Vision] Zoom: Zoom magnifies the screen.
 action toggleSet 'com.apple.AccessibilityUtilities.AXSettingsShortcuts.AXToggleZoomIntent' Zoom

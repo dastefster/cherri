@@ -113,6 +113,7 @@ action 'detect.number' getNumbers(variable input: 'WFInput'): number
 // [Doc]: [Numbers] Random Number: Returns a random number between `min` and `max`.
 action 'number.random' randomNumber(number min: 'WFRandomNumberMinimum', number max: 'WFRandomNumberMaximum'): number
 
+// [Doc]: Text: Creates a piece of text.
 action 'gettext' text(text text: 'WFTextActionText'): text
 
 // [Doc]: [Control Flow] Wait: Wait a specified number of seconds.

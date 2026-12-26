@@ -5,13 +5,13 @@ Text Editing Actions
 // [Doc]: [Rich Text] Make HTML: Make HTML from Rich Text.
 action 'gethtmlfromrichtext' makeHTML(text input: 'WFInput', bool ?makeFullDocument: 'WFMakeFullDocument' = false): text
 
-// [Doc]: [Rich Text] Make Rich Text from HTML
+// [Doc]: [Rich Text] Make Rich Text from HTML: Turns HTML into rich text, which you can convert to other formats.
 action getRichTextFromHTML(text html: 'WFHTML'): text
 
 // [Doc]: [Rich Text] Make Markdown: Make Markdown from Rich Text.
 action 'getmarkdownfromrichtext' makeMarkdown(text richText: 'WFInput'): text
 
-// [Doc]: [Rich Text] Get Rich Text from Markdown
+// [Doc]: [Rich Text] Get Rich Text from Markdown: Turns Markdown into rich text, which you can convert to other formats.
 action getRichTextFromMarkdown(text markdown: 'WFInput'): text
 
 enum stopListeningTrigger {
@@ -23,7 +23,7 @@ enum stopListeningTrigger {
 // [Doc]: Dictation: Transcribes user recorded audio to text, optionally in another language.
 action 'dictatetext' listen(stopListeningTrigger ?stopListening: 'WFDictateTextStopListening' = "After Pause", language ?language: 'WFSpeechLanguage'): text
 
-// [Doc]: Get Text from Image
+// [Doc]: Get Text from Image: Gets the text in an image.
 action 'extracttextfromimage' getTextFromImage(variable image: 'WFImage'): text
 
 // [Doc]: Get Name of Emoji: Detects emoji in the text and returns its name.
