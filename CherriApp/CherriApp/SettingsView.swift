@@ -1,6 +1,6 @@
 // ===================================
 // Settings
-// v0.0.36 BUILD 2027-01-01 06:29
+// v0.0.37 BUILD 2027-01-01 08:19
 // Grouped settings list with colored icon tiles: Editor (Appearance and the Premium editor settings), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Online Documentation, Report an Issue, Contact, Diagnostic Log), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -334,6 +334,7 @@ struct LicensesView: View {
         List {
             Section("Cherri Shortcuts") {
                 Text("Copyright © 2026–2027 Stefan Hottel. Cherri Shortcuts is open source, under the GNU General Public License, version 2. You can read, change and share its code under that license.")
+                NavigationLink("Full License Text") { GPLView() }
                 Link("Source code of Cherri Shortcuts", destination: URL(string: "https://github.com/dastefster/cherri/tree/report-sheet-public")!)
                 .tint(accent.link)
             }
@@ -343,8 +344,6 @@ struct LicensesView: View {
                 Link("Cherri (original)", destination: URL(string: "https://github.com/electrikmilk/cherri")!)
                 .tint(accent.link)
                 Link("Cherri build used by Cherri Shortcuts", destination: URL(string: "https://github.com/dastefster/cherri/tree/scriptable-run-script")!)
-                .tint(accent.link)
-                Link("GNU GPL version 2", destination: URL(string: "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html")!)
                 .tint(accent.link)
             } header: {
                 Text("Cherri")
