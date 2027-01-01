@@ -1336,6 +1336,55 @@ var actions = map[string]*actionDefinition{
 			},
 		},
 	},
+	// Loop Forever and Auto Size are switches of their own, and Shortcuts ignores the numbers under them while they're on.
+	"makeGIF": {
+		doc: selfDoc{
+			title:       "Make GIF",
+			description: "Makes an animated GIF from images or a video. `delay` is how many seconds each image shows. It repeats forever unless you set `loops`, and picks its own size unless you set `width` or `height`. Those are the most it can measure: it shrinks to fit inside them and keeps its shape, and one you leave out counts as 500.",
+			category:    "images",
+			subcategory: "GIFs",
+		},
+		parameters: []parameterDefinition{
+			{
+				name:      "input",
+				validType: Variable,
+				key:       "WFInput",
+			},
+			{
+				name:         "delay",
+				validType:    String,
+				key:          "WFMakeGIFActionDelayTime",
+				defaultValue: "0.2",
+				optional:     true,
+			},
+			{
+				name:      "loops",
+				validType: Integer,
+				key:       "WFMakeGIFActionLoopCount",
+				optional:  true,
+			},
+			{
+				name:      "width",
+				validType: String,
+				key:       "WFMakeGIFActionManualSizeWidth",
+				optional:  true,
+			},
+			{
+				name:      "height",
+				validType: String,
+				key:       "WFMakeGIFActionManualSizeHeight",
+				optional:  true,
+			},
+		},
+		appendParamsFunc: func(args []actionArgument) map[string]any {
+			var given = func(i int) bool { return len(args) > i && args[i].valueType != Nil }
+
+			return map[string]any{
+				"WFMakeGIFActionLoopEnabled": !given(2),
+				"WFMakeGIFActionAutoSize":    !given(3) && !given(4),
+			}
+		},
+	},
 	"getWindows": {
 		doc: selfDoc{
 			title:       "Get Windows",

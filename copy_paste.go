@@ -38,6 +38,8 @@ func parseCopyPastes() {
 		case char == '\'':
 			advance()
 			collectRawString()
+		case nameDefinitionAhead():
+			advanceUntil('\n')
 		case commentAhead():
 			collectComment()
 		case startOfLineTokenAhead(Copy):

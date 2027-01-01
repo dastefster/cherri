@@ -118,6 +118,9 @@ var bareTriggers = map[string]map[string]any{
 }
 
 func collectTrigger() {
+	blankTrailingComments()
+	dropListBrackets()
+
 	if !strings.Contains(strings.TrimSpace(lookAheadUntil('\n')), " ") {
 		var collectIdentifier = strings.TrimSpace(collectUntil('\n'))
 		checkTriggerIdentifier(collectIdentifier)

@@ -80,6 +80,8 @@ func parseFunctions() {
 			// Code in a raw string, like a Scriptable script, can have a line that starts with `function`.
 			advance()
 			collectRawString()
+		case nameDefinitionAhead():
+			advanceUntil('\n')
 		case commentAhead():
 			collectComment()
 		case startOfLineTokenAhead(Function):

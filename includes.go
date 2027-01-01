@@ -49,6 +49,8 @@ func parseIncludes() {
 		case char == '"':
 			collectString()
 			advanceUntil('\n')
+		case nameDefinitionAhead():
+			advanceUntil('\n')
 		case commentAhead():
 			collectComment()
 		case tokenAhead(Include):

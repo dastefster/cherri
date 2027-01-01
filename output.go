@@ -47,16 +47,21 @@ func getOutputPath(name string) string {
 	return fmt.Sprintf("%s%s", relativePath, name)
 }
 
+// fileName is the Shortcut's name as it can appear in a path. A slash is fine in a name, like Date/Time, but in a path it means a folder that isn't there.
+func fileName() string {
+	return strings.ReplaceAll(workflowName, "/", "-")
+}
+
 // createShortcut writes the Shortcut files to disk and signs them if the unsigned argument is not unused.
 func createShortcut() {
-	outputPath = getOutputPath(workflowName + ".shortcut")
-	var relativeFile = fmt.Sprintf("%s%s", relativePath, workflowName)
+	outputPath = getOutputPath(fileName() + ".shortcut")
+	var relativeFile = fmt.Sprintf("%s%s", relativePath, fileName())
 	if args.Using("debug") {
-		writeShortcut(relativeFile+".plist", workflowName+".plist")
+		writeShortcut(relativeFile+".plist", fileName()+".plist")
 	}
-	writeShortcut(relativeFile+unsignedEnd, workflowName+unsignedEnd)
+	writeShortcut(relativeFile+unsignedEnd, fileName()+unsignedEnd)
 
-	inputPath = fmt.Sprintf("%s%s%s", relativePath, workflowName, unsignedEnd)
+	inputPath = fmt.Sprintf("%s%s%s", relativePath, fileName(), unsignedEnd)
 
 	if !args.Using("skip-sign") {
 		switch {

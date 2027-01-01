@@ -1601,6 +1601,7 @@ func decompAction(action *ShortcutAction) {
 		return
 	}
 
+	settleGIFNumbers(action)
 	currentVariableValue = makeActionCallCode(action)
 
 	var isConstant, isVariableValue = checkOutputType(action)
@@ -1612,6 +1613,30 @@ func decompAction(action *ShortcutAction) {
 		code.WriteString(tabbedLine(currentVariableValue))
 		code.WriteRune('\n')
 		currentVariableValue = ""
+	}
+}
+
+// settleGIFNumbers makes the stored numbers say what the two switches do, because in code the numbers are the switches.
+// A number left behind under a switch that's on is dropped. One that's missing under a switch that's off is the default Shortcuts shows, which it never saves.
+func settleGIFNumbers(action *ShortcutAction) {
+	if actionIdentifierEnd(action.WFWorkflowActionIdentifier) != "makegif" {
+		return
+	}
+	var params = action.WFWorkflowActionParameters
+	if params["WFMakeGIFActionLoopEnabled"] != false {
+		delete(params, "WFMakeGIFActionLoopCount")
+	} else if params["WFMakeGIFActionLoopCount"] == nil {
+		params["WFMakeGIFActionLoopCount"] = uint64(1)
+	}
+	if params["WFMakeGIFActionAutoSize"] != false {
+		delete(params, "WFMakeGIFActionManualSizeWidth")
+		delete(params, "WFMakeGIFActionManualSizeHeight")
+	} else {
+		for _, size := range []string{"WFMakeGIFActionManualSizeWidth", "WFMakeGIFActionManualSizeHeight"} {
+			if params[size] == nil {
+				params[size] = "500"
+			}
+		}
 	}
 }
 

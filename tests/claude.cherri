@@ -1,0 +1,10 @@
+#define name Claude
+
+analyzePhotoWithClaude()
+
+const answer = askClaude("hello")
+askClaude("{answer}", false)
+
+@question = "What's a good name for a cat?"
+const name = askClaude(@question, false)
+show("{name}")

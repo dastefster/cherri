@@ -66,6 +66,8 @@ func parseImports() {
 		case char == '"':
 			collectString()
 			advanceUntil('\n')
+		case nameDefinitionAhead():
+			advanceUntil('\n')
 		case commentAhead():
 			collectComment()
 		case startOfLineTokenAhead(Import):

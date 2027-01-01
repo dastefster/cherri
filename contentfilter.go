@@ -86,6 +86,9 @@ type filterRow struct {
 type contentFilter struct {
 	prefix int
 	rows   []filterRow
+	// then narrows down the results with more filters, one action each. Shortcuts can't match all of some comparisons
+	// and any of others in a single filter.
+	then []*contentFilter
 }
 
 type contentFilterSpec struct {
@@ -511,16 +514,15 @@ func collectWhereClause(call string) *contentFilter {
 
 	var filter = &contentFilter{prefix: -1}
 	var group *contentFilter
+	var groups []*contentFilter
 	for {
 		skipWhitespace()
 		if char == '(' {
-			if spec.required == "" {
-				parserError("This filter matches either all of its comparisons or any of them, so it can't have parentheses.")
-			}
-			if group != nil {
+			if spec.required != "" && group != nil {
 				parserError("A filter can only have one group in parentheses.")
 			}
 			group = collectFilterGroup(spec)
+			groups = append(groups, group)
 		} else {
 			filter.rows = append(filter.rows, collectFilterRow(spec))
 		}
@@ -528,11 +530,40 @@ func collectWhereClause(call string) *contentFilter {
 			break
 		}
 	}
+	if spec.required == "" && len(groups) > 0 {
+		filter = splitFilter(spec, filter, groups)
+	}
 	if filter.prefix == -1 {
 		filter.prefix = conditionFilterPrefixes[And]
 	}
 	if spec.required != "" {
 		return requiredFilter(spec, filter, group)
+	}
+
+	return filter
+}
+
+// splitFilter sorts out a filter with parentheses. Groups that match the same way as what's around them just join in.
+// A group with || next to comparisons with && becomes a filter of its own, which narrows down what the first one found.
+func splitFilter(spec *contentFilterSpec, filter *contentFilter, groups []*contentFilter) *contentFilter {
+	for _, group := range groups {
+		switch {
+		case filter.prefix == -1:
+			// The parentheses are around the whole filter.
+			filter.rows = append(filter.rows, group.rows...)
+			filter.prefix = group.prefix
+		case group.prefix == -1 || group.prefix == filter.prefix:
+			filter.rows = append(filter.rows, group.rows...)
+		case filter.prefix == conditionFilterPrefixes[And] && spec.filter != "":
+			filter.then = append(filter.then, group)
+		default:
+			parserError("Shortcuts can't match either one thing or several things together, like (a && b) || c. Use a separate search for each side.")
+		}
+	}
+	if len(filter.rows) == 0 {
+		var first = filter.then[0]
+		first.then = filter.then[1:]
+		return first
 	}
 
 	return filter
@@ -649,7 +680,7 @@ func collectFilterJoin(spec *contentFilterSpec, filter *contentFilter, grouped b
 	}
 	var prefix = conditionFilterPrefixes[join]
 	if filter.prefix != -1 && filter.prefix != prefix {
-		parserError("A filter matches either all of its comparisons or any of them, so '&&' and '||' can't be mixed.")
+		parserError("A filter matches either all of its comparisons or any of them, so '&&' and '||' can't be mixed. Put the ones joined by '||' in parentheses.")
 	}
 	filter.prefix = prefix
 	advanceTimes(2)
@@ -925,11 +956,44 @@ func addContentFilter(params map[string]any) {
 		params[limitEnabledKey] = true
 	}
 	if currentAction.filter != nil {
-		// The note goes in ahead of the action it's about, which hasn't been added yet.
-		if names := namesToPick(spec, currentAction.filter); len(names) > 0 {
-			addStdAction("comment", map[string]any{"WFCommentActionText": pickNote(names)})
+		var filter = currentAction.filter
+		for _, then := range filter.then {
+			params[contentInputKey] = addFilterStep(spec, filter, params)
+			filter = then
 		}
-		params[contentFilterKey] = makeContentFilter(spec, currentAction.filter)
+		addPickNote(spec, filter)
+		params[contentFilterKey] = makeContentFilter(spec, filter)
+	}
+}
+
+// addFilterStep adds an action that does the first part of a filter, and returns its results for the next one.
+// Sorting and the limit are left to the last action, or the limit would cut off results the next part still has to see.
+func addFilterStep(spec *contentFilterSpec, filter *contentFilter, params map[string]any) WFTextTokenAttachment {
+	addPickNote(spec, filter)
+
+	const outputName = "Matches"
+	var salt = fmt.Sprintf("%s%d", outputName, len(shortcut.WFWorkflowActions))
+	var stepUUID = createUUID(&salt)
+
+	var step = maps.Clone(params)
+	for _, key := range []string{sortPropertyKey, sortOrderKey, limitEnabledKey, limitNumberKey} {
+		delete(step, key)
+	}
+	step[contentFilterKey] = makeContentFilter(spec, filter)
+	step["CustomOutputName"] = outputName
+	step[UUID] = stepUUID
+	addAction(getFullActionIdentifier(), step)
+
+	return WFTextTokenAttachment{
+		Value:               Value{OutputName: outputName, OutputUUID: stepUUID, Type: "ActionOutput"},
+		WFSerializationType: "WFTextTokenAttachment",
+	}
+}
+
+// addPickNote goes in ahead of the action it's about, which hasn't been added yet.
+func addPickNote(spec *contentFilterSpec, filter *contentFilter) {
+	if names := namesToPick(spec, filter); len(names) > 0 {
+		addStdAction("comment", map[string]any{"WFCommentActionText": pickNote(names)})
 	}
 }
 

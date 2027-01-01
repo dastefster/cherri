@@ -152,12 +152,6 @@ action 'extracttextfromimage' extractImageText(variable image: 'WFImage'): text
 // [Doc]: [Image Editing] Get Images: Detect images in input
 action 'detect.images' getImages(variable input: 'WFInput'): array
 
-// [Doc]: [GIFs] Make GIF: Makes an animated GIF from images or a video. `delay` is how many seconds each image shows.
-action makeGIF(variable input: 'WFInput', text ?delay: 'WFMakeGIFActionDelayTime' = "0.3", number ?loops: 'WFMakeGIFActionLoopCount', text ?width: 'WFMakeGIFActionManualSizeWidth', text ?height: 'WFMakeGIFActionManualSizeHeight') {
-	"WFMakeGIFActionAutoSize": true,
-	"WFMakeGIFActionLoopEnabled": true
-}
-
 // [Doc]: [GIFs] Add To GIF: Add a frame to a GIF.
 action 'addframetogif' addToGIF(
     variable image: 'WFImage',

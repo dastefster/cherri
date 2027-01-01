@@ -148,7 +148,7 @@ func writeProcessed() {
 		return
 	}
 
-	var path = fmt.Sprintf("%s%s_processed.cherri", relativePath, workflowName)
+	var path = fmt.Sprintf("%s%s_processed.cherri", relativePath, fileName())
 	fmt.Printf("Writing processed version to %s...", path)
 
 	var writeErr = os.WriteFile(path, []byte(contents), 0600)
@@ -212,7 +212,12 @@ func parse() {
 	case char == ' ' || char == '\t' || char == '\n':
 		advance()
 	case commentAhead():
-		collectComment()
+		// Only checked here, because the passes before this one also meet /* inside names and raw text.
+		var startLine, startCol = lineIdx, lineCharIdx
+		if !collectComment() {
+			lineIdx, lineCharIdx = startLine, startCol
+			parserError("This comment is never closed. End it with */")
+		}
 	case startOfLineTokenAhead(Question):
 		collectQuestion()
 	case startOfLineTokenAhead(Definition):
@@ -226,18 +231,18 @@ func parse() {
 		collectEncodedReference()
 	case isChar('@'):
 		collectVariable(false)
-	case tokenAhead(Constant):
+	case wordAhead(Constant):
 		advance()
 		collectVariable(true)
 	case tokenAhead(Repeat):
 		collectRepeat("")
 	case tokenAhead(RepeatWithEach):
 		collectRepeatEach("")
-	case tokenAhead(Menu):
+	case wordAhead(Menu):
 		collectMenu("")
-	case tokenAhead(Item):
+	case wordAhead(Item):
 		collectMenuItem()
-	case tokenAhead(If):
+	case wordAhead(If):
 		collectConditionals("")
 	case tokenAhead(RightBrace):
 		collectEndStatement()
@@ -454,19 +459,19 @@ func collectValue(valueType *tokenType, value *any, until rune) {
 	case char == '@':
 		advance()
 		collectReference(valueType, value, &until, true)
-	case tokenAhead(Color):
+	case callAhead(Color):
 		*valueType = Color
 		collectColorValue(value)
-	case tokenAhead(Quantity):
+	case callAhead(Quantity):
 		*valueType = Quantity
 		collectQtyValue(value)
-	case tokenAhead(True):
+	case wordAhead(True):
 		*valueType = Bool
 		*value = true
-	case tokenAhead(False):
+	case wordAhead(False):
 		*valueType = Bool
 		*value = false
-	case tokenAhead(Nil):
+	case wordAhead(Nil):
 		*valueType = Nil
 		advanceUntil(until)
 	case strings.Contains(ahead, "("):
@@ -594,7 +599,8 @@ func checkInlineVars(value *string) {
 
 		if startsWith("@", identifier) {
 			identifier = strings.TrimPrefix(identifier, "@")
-			if !validVariableReference(&identifier) {
+			// A constant doesn't need the @, but there is only one thing {@name} can mean then.
+			if !validVariableReference(&identifier) && !validReference(identifier) {
 				parserError(fmt.Sprintf("Undefined inline variable reference '%s'", identifier))
 			}
 			continue
@@ -805,14 +811,16 @@ func endOfNextArgument() (until rune) {
 	return
 }
 
-func collectComment() {
+// collectComment reads a comment and reports whether it was closed.
+func collectComment() (closed bool) {
 	var comment strings.Builder
+	closed = true
 	switch char {
 	case '/':
 		advance()
 		comment.WriteString(collectUntil('\n'))
 	case '*':
-		collectMultilineComment(&comment)
+		closed = collectMultilineComment(&comment)
 	}
 
 	var commentStr = strings.Trim(comment.String(), " \n")
@@ -822,18 +830,100 @@ func collectComment() {
 		valueType: String,
 		value:     commentStr,
 	})
+
+	return closed
 }
 
-func collectMultilineComment(comment *strings.Builder) {
-	advanceTimes(2)
+func collectMultilineComment(comment *strings.Builder) (closed bool) {
+	advance()
 	for char != -1 {
 		if char == '*' && next(1) == '/' {
-			break
+			// Only the two closing characters. Whatever follows, a statement or a line break, still has to be read.
+			advanceTimes(2)
+			return true
 		}
 		comment.WriteRune(char)
 		advance()
 	}
-	advanceTimes(3)
+
+	return false
+}
+
+// blankTrailingComments turns any comment after a directive's value into spaces, so "#define color red // or blue" is red.
+// Spaces instead of nothing, so an error still points at the right column.
+func blankTrailingComments() {
+	var quoted bool
+	for i := idx; i < len(chars) && chars[i] != '\n'; i++ {
+		switch {
+		case quoted && chars[i] == '\\':
+			i++
+		case chars[i] == '"':
+			quoted = !quoted
+		case quoted || chars[i] != '/' || i+1 >= len(chars):
+			continue
+		case chars[i+1] == '/':
+			for ; i < len(chars) && chars[i] != '\n'; i++ {
+				chars[i] = ' '
+			}
+			i--
+		case chars[i+1] == '*':
+			var end = i + 2
+			for end < len(chars) && !(chars[end-1] == '*' && chars[end] == '/' && end > i+2) {
+				end++
+			}
+			if end == len(chars) {
+				parserError("This comment is never closed. End it with */")
+			}
+
+			var runsOn bool
+			for ; i <= end; i++ {
+				if chars[i] == '\n' {
+					runsOn = true
+					continue
+				}
+				chars[i] = ' '
+			}
+			// The directive ended with its own line.
+			if runsOn {
+				return
+			}
+			i--
+		}
+	}
+}
+
+// dropListBrackets takes the brackets off a list on the rest of this line, so ["Home", "Work"] reads as "Home", "Work".
+// Nothing a directive takes has brackets of its own. What's taken out is made up for with spaces at the end, so the
+// lines after it stay where they are.
+func dropListBrackets() {
+	// A directive can be the very last thing in the code.
+	if idx >= len(chars) {
+		return
+	}
+
+	var end = idx
+	for end < len(chars) && chars[end] != '\n' {
+		end++
+	}
+
+	var kept = make([]rune, 0, end-idx)
+	var quoted bool
+	for i := idx; i < end; i++ {
+		switch {
+		case quoted && chars[i] == '\\' && i+1 < end:
+			kept = append(kept, chars[i])
+			i++
+		case chars[i] == '"':
+			quoted = !quoted
+		case !quoted && (chars[i] == '[' || chars[i] == ']'):
+			continue
+		}
+		kept = append(kept, chars[i])
+	}
+	for len(kept) < end-idx {
+		kept = append(kept, ' ')
+	}
+	copy(chars[idx:end], kept)
 }
 
 func collectVariable(constant bool) {
@@ -914,10 +1004,10 @@ func collectControlFlowOutput(identifier *string, constant *bool) (identified bo
 	var controlFlowOutput bool
 
 	switch {
-	case tokenAhead(If):
+	case wordAhead(If):
 		collectConditionals(*identifier)
 		controlFlowOutput = true
-	case tokenAhead(Menu):
+	case wordAhead(Menu):
 		collectMenu(*identifier)
 		controlFlowOutput = true
 	case tokenAhead(Repeat):
@@ -986,9 +1076,14 @@ func collectIdentifier() string {
 }
 
 func collectDefinition() {
-	switch {
-	case tokenAhead(Name):
+	// A name is free text, so // and /* can be part of it. Every other value ends where a comment starts.
+	if tokenAhead(Name) {
 		collectNameDefinition()
+		return
+	}
+	blankTrailingComments()
+
+	switch {
 	case tokenAhead(Color):
 		advance()
 		collectColorDefinition()
@@ -1749,11 +1844,54 @@ func collectDictionary() (dictionary interface{}) {
 	return
 }
 
+// endOfPassage finds where the comment or raw text starting at the current character ends. It returns the current position when neither starts here.
+func endOfPassage() int {
+	var closing string
+	var from = idx + 2
+	switch {
+	case char == '/' && next(1) == '/':
+		closing = "\n"
+	case char == '/' && next(1) == '*':
+		closing = "*/"
+	case char == '\'':
+		closing = "'"
+		from = idx + 1
+	default:
+		return idx
+	}
+
+	for i := from; i < len(chars); i++ {
+		if closing == "'" && chars[i] == '\\' {
+			i++
+			continue
+		}
+		if strings.HasPrefix(string(chars[i:min(i+2, len(chars))]), closing) {
+			// The line break itself isn't part of a // comment.
+			if closing == "\n" {
+				return i
+			}
+			return i + len(closing)
+		}
+	}
+
+	return len(chars)
+}
+
 func collectObject() string {
 	var jsonStr strings.Builder
 	var innerObjectDepth = 0
 	var insideString = false
 	for char != -1 {
+		// A brace in a comment or in raw text isn't one of the object's braces.
+		if !insideString {
+			if end := endOfPassage(); end > idx {
+				for idx < end && char != -1 {
+					jsonStr.WriteRune(char)
+					advance()
+				}
+				continue
+			}
+		}
 		if char == '"' {
 			if insideString {
 				if !escaped() {
@@ -1896,6 +2034,11 @@ func commentAhead() bool {
 	return isChar('/') && (nextChar == '/' || nextChar == '*')
 }
 
+// nameDefinitionAhead reports whether this line sets the Shortcut's name. The passes before the parser skip it, because a name is free text: the apostrophe in "Stefan's Shortcut" would start raw text and hide every function under it.
+func nameDefinitionAhead() bool {
+	return lineCharIdx == 0 && char == '#' && strings.HasPrefix(lookAheadUntil('\n'), "#define name ")
+}
+
 func startOfLineTokenAhead(token tokenType) bool {
 	return lineCharIdx == 0 && tokenAhead(token)
 }
@@ -1910,6 +2053,21 @@ func tokenAhead(token tokenType) bool {
 
 	advanceTimes(tokenLen)
 	return true
+}
+
+// wordAhead is tokenAhead for a whole word, so a constant named trueList isn't read as true, or a function named iffy as if.
+func wordAhead(token tokenType) bool {
+	var after = next(len(token))
+	if unicode.IsLetter(after) || unicode.IsDigit(after) || after == '_' {
+		return false
+	}
+
+	return tokenAhead(token)
+}
+
+// callAhead is tokenAhead for something written like a call, so a constant named colors isn't read as color(...).
+func callAhead(token tokenType) bool {
+	return next(len(token)) == '(' && tokenAhead(token)
 }
 
 func containsExpressionTokens(str string) bool {

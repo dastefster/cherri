@@ -173,17 +173,17 @@ func looksLikeSignedShortcut(buffer []byte) bool {
 }
 
 func removeUnsigned() {
-	var _, signedStatErr = os.Stat(fmt.Sprintf("%s%s.shortcut", relativePath, workflowName))
+	var _, signedStatErr = os.Stat(fmt.Sprintf("%s%s.shortcut", relativePath, fileName()))
 	if os.IsNotExist(signedStatErr) {
 		return
 	}
-	var _, unsignedStatErr = os.Stat(fmt.Sprintf("%s%s%s", relativePath, workflowName, unsignedEnd))
+	var _, unsignedStatErr = os.Stat(fmt.Sprintf("%s%s%s", relativePath, fileName(), unsignedEnd))
 	if os.IsNotExist(unsignedStatErr) {
 		return
 	}
 
 	if args.Using("debug") {
-		fmt.Printf("Removing %s%s...", workflowName, unsignedEnd)
+		fmt.Printf("Removing %s%s...", fileName(), unsignedEnd)
 	}
 
 	var removeErr = os.Remove(inputPath)
