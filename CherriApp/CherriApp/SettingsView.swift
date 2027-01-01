@@ -1,6 +1,6 @@
 // ===================================
 // Settings
-// v0.0.35 BUILD 2027-01-01 03:49
+// v0.0.36 BUILD 2027-01-01 06:29
 // Grouped settings list with colored icon tiles: Editor (Appearance and the Premium editor settings), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Online Documentation, Report an Issue, Contact, Diagnostic Log), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -332,11 +332,17 @@ struct LicensesView: View {
     @Environment(\.accent) private var accent
     var body: some View {
         List {
+            Section("Cherri Shortcuts") {
+                Text("Copyright © 2026–2027 Stefan Hottel. Cherri Shortcuts is open source, under the GNU General Public License, version 2. You can read, change and share its code under that license.")
+                Link("Source code of Cherri Shortcuts", destination: URL(string: "https://github.com/dastefster/cherri/tree/report-sheet-public")!)
+                .tint(accent.link)
+            }
+
             Section {
                 Text("Cherri Shortcuts includes the Cherri compiler, created by the Cherri developers (electrikmilk and contributors) and licensed under the GNU General Public License, version 2. Cherri Shortcuts uses a modified build that adds extra actions, and the source for it is available below.")
                 Link("Cherri (original)", destination: URL(string: "https://github.com/electrikmilk/cherri")!)
                 .tint(accent.link)
-                Link("Cherri build used by Cherri Shortcuts", destination: URL(string: "https://github.com/dastefster/cherri")!)
+                Link("Cherri build used by Cherri Shortcuts", destination: URL(string: "https://github.com/dastefster/cherri/tree/scriptable-run-script")!)
                 .tint(accent.link)
                 Link("GNU GPL version 2", destination: URL(string: "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html")!)
                 .tint(accent.link)
@@ -344,6 +350,13 @@ struct LicensesView: View {
                 Text("Cherri")
             } footer: {
                 Text("This program comes with ABSOLUTELY NO WARRANTY, to the extent permitted by law.")
+                    .foregroundStyle(Color.helperText)
+            }
+
+            Section {
+                NavigationLink("Open-Source Libraries") { ThirdPartyLicensesView() }
+            } footer: {
+                Text("Other open-source code that comes with the compiler.")
                     .foregroundStyle(Color.helperText)
             }
 
