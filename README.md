@@ -1,11 +1,11 @@
 # Cherri app: Go wrapper
 
-Turns a Cherri checkout into a library (`cherrilib`) that a Swift app can call through gomobile. Upstream Cherri is never modified: `build.sh` copies it into `build/cherrilib/` and rewrites the copy.
+Turns a Cherri checkout into a library (`cherrilib`) that a Swift app can call through gomobile. The app uses a modified build of Cherri, on the `scriptable-run-script` branch. Building never changes that checkout: `build.sh` copies it into `build/cherrilib/` and rewrites the copy.
 
 ## Use
 
 ```bash
-git clone --depth 1 --branch add-messages-actions https://github.com/dastefster/cherri cherri-src
+git clone --depth 1 --branch scriptable-run-script https://github.com/dastefster/cherri cherri-src
 
 # Library plus tests
 ./build.sh ./cherri-src
