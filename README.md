@@ -37,15 +37,16 @@ Signing is a separate step. The app sends the unsigned Shortcut to its own signi
 
 ## License
 
-Cherri Shortcuts, the iOS app, and Cherri Helper: Copyright (C) 2026-2027 Stefan Hottel.
+**The app.** Cherri Shortcuts, Copyright (C) 2026–2027 Stefan Hottel. The app's source code is licensed under the GNU General Public License, version 2 only. See [LICENSE](LICENSE) for the full text. It comes WITHOUT ANY WARRANTY, to the extent permitted by law.
 
-This program is free software. You can redistribute it and modify it under the terms of the GNU General Public License, version 2 only, as published by the Free Software Foundation. The full text is in [LICENSE](LICENSE). It comes with ABSOLUTELY NO WARRANTY, to the extent permitted by law.
+**The compiler.** [Cherri](https://github.com/electrikmilk/cherri) is made by the Cherri developers and is under the same license. This app uses a modified build, on the [`scriptable-run-script`](https://github.com/dastefster/cherri/tree/scriptable-run-script) branch, and those changes are under that license too. The libraries it includes keep their own licenses, listed in `CherriApp/CherriApp/ThirdPartyLicenses.json`.
 
-In short, and without replacing the license: you may use, change and share this code, also commercially. If you distribute it or an app built on it, you have to pass on the source under the same license and keep the copyright notices.
+**Not offered under the GPL:**
 
-- **Cherri**, the compiler built into the app, is made by the Cherri developers ([electrikmilk](https://github.com/electrikmilk/cherri) and contributors) and is under the same license. The modified build this app uses is on the [`scriptable-run-script`](https://github.com/dastefster/cherri/tree/scriptable-run-script) branch. Cherri Shortcuts is not made or maintained by the Cherri developers.
-- **Libraries** that come with the compiler keep their own licenses, listed in `CherriApp/CherriApp/ThirdPartyLicenses.json` and in the app under Settings > Licenses.
-- **Apple's artwork:** the Shortcuts glyph pictures in `GlyphArt.xcassets` belong to Apple and are not covered by this license.
-- **Not covered by this license, all rights reserved by Stefan Hottel:** the Cherry on Top artwork (`AppIcon-CherryOnTop.appiconset` and `IconPreviewCherryOnTop.imageset`) and the photo of Gingerella (`Gingerella.imageset`). Leave them out of anything you build from this code.
-- **The name:** this license doesn't give permission to use the name Cherri Shortcuts for another app. Give yours its own name and icon.
-- **The signing server** is a separate program that the app talks to over the internet. It isn't part of the app, and its code isn't in this repository. The app's source contains no passwords or private keys.
+- **Cherri Helper** (the `CherriHelper` folder) is a separate Mac app with its own terms, in [CherriHelper/LICENSE](CherriHelper/LICENSE). On January 1, 2027, an earlier version of this README listed it under the GPL by mistake.
+- **Cherry on Top** is AI-generated branding. No claim is made here that it has copyright protection.
+- **The other app icons and logos.** The cherries logo comes from the Cherri project and keeps its own terms.
+- **The photo of Gingerella.** Please don't reuse it.
+- **Apple's artwork,** in `GlyphArt.xcassets` and `AppleApps`, belongs to Apple.
+
+Please give your own app its own name and icon.
