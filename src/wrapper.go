@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Library Wrapper
-// v0.0.9 BUILD 2026-12-25 02:56
+// v0.0.10 BUILD 2027-01-01 01:50
 // Exposes the Cherri compiler as a library so gomobile can bind it into a Swift app.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -158,6 +158,16 @@ func Compile(source string, name string) (result []byte, err error) {
 
 		prepareArgs(sourcePath)
 		ensureStandardActions()
+
+		// Actions and enumerations the code defines go into globals the reset below never clears, so the second Compile
+		// of the same code would be refused as a duplicate. Put both back when this one ends.
+		var actionsBefore = maps.Clone(actions)
+		var enumerationsBefore = maps.Clone(enumerations)
+		defer func() {
+			actions = actionsBefore
+			enumerations = enumerationsBefore
+		}()
+
 		main()
 	}()
 	var output = strings.TrimSpace(restoreOutput())

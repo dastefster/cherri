@@ -1,6 +1,6 @@
 // ===================================
 // What's New Release Notes
-// v0.0.5 BUILD 2026-12-25 17:49
+// v0.0.10 BUILD 2027-01-01 04:52
 // The release notes shown on the What's New screen, and the rule for when it appears on its own: once, the first time the app opens after an update. To add a release, put one WhatsNewRelease at the top of `releases` (newest first). Nothing else needs to change.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -70,8 +70,59 @@ enum WhatsNew {
     // RELEASES
     // ===================================
 
+    // Fixes always get the ladybug on red, because red means bug and green means good to go. Nothing else in the list is red.
     // Newest first. Keep titles short and details to a sentence or two, written for someone who has never read the code.
     static let releases: [WhatsNewRelease] = [
+        WhatsNewRelease(version: "1.3.0", items: [
+            WhatsNewItem(
+                symbol: "chevron.left.forwardslash.chevron.right",
+                color: .indigo,
+                title: "A more powerful code editor",
+                detail: "Above the keyboard: find and replace, and a wand that tidies up your code. Both are free. Premium adds line numbers, a Tab key, brackets that close themselves and much more, and you can try every setting before you buy."
+            ),
+            WhatsNewItem(
+                symbol: "bubble.left.and.text.bubble.right.fill",
+                color: .orange,
+                title: "Claude",
+                detail: "Ask Claude from your code and use the answer in the next action. Shortcuts that use Claude now import correctly too. Find it under Third-Party Apps in the action picker."
+            ),
+            WhatsNewItem(
+                symbol: "swatchpalette.fill",
+                color: .purple,
+                title: "Your own themes",
+                detail: "With Premium: make a theme from scratch, or import one made for VS Code, TextMate, Sublime Text or Xcode. Share yours with anyone who has the app."
+            ),
+            WhatsNewItem(
+                symbol: "textformat",
+                color: .blue,
+                title: "Your own fonts",
+                detail: "With Premium: add any TTF or OTF font file, or use fonts from a font app. Look under More Fonts in Appearance."
+            ),
+            WhatsNewItem(
+                symbol: "paintbrush.pointed.fill",
+                color: .pink,
+                title: "Button and link colors",
+                detail: "With Premium: six new colors to choose from, or any color you like. Type a hex code, or take the color right out of a picture."
+            ),
+            WhatsNewItem(
+                symbol: "app.dashed",
+                color: .teal,
+                title: "New app icon",
+                detail: "Cherry on Top, a dump truck full of cherries. It comes with Premium and has a light and a dark version."
+            ),
+            WhatsNewItem(
+                symbol: "photo.stack.fill",
+                color: .mint,
+                title: "Make GIF",
+                detail: "The number of loops and the size you set now make it into the shortcut."
+            ),
+            WhatsNewItem(
+                symbol: "ladybug.slash",
+                color: .red,
+                title: "Fixes",
+                detail: "Apostrophes and slashes in a shortcut's name, and comments in many places, no longer break your code. Compiling twice works when your code defines its own actions. Find filters keep a date and a variable apart."
+            ),
+        ]),
         // 1.1.2 was pulled before it went live, so its notes are in here too.
         WhatsNewRelease(version: "1.2.0", items: [
             WhatsNewItem(

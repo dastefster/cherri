@@ -1,6 +1,6 @@
 // ===================================
 // If Builder
-// v0.0.6 BUILD 2026-12-25 11:23
+// v0.0.9 BUILD 2027-01-01 02:34
 // The If form's own sections: one block per condition (variable, condition, value), an All or Any switch between the first two conditions once there are two or more, Otherwise If branches that each have their own conditions, and a switch for an Otherwise branch. Everything is kept in the action form's dictionary, so the live preview and the Insert button work like they do for every other action.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -148,6 +148,8 @@ private struct IfBranchSection: View {
                     onRemove()
                 } label: {
                     Label("Remove Otherwise If", systemImage: "minus.circle.fill")
+                        // The role colors only the title. In a list, the icon takes the accent color.
+                        .foregroundStyle(.red)
                 }
                 .buttonStyle(.borderless)
             }
@@ -208,6 +210,8 @@ private struct IfBranchSection: View {
                 remove(row)
             } label: {
                 Label("Remove Condition", systemImage: "minus.circle.fill")
+                    // The role colors only the title. In a list, the icon takes the accent color.
+                    .foregroundStyle(.red)
             }
             .buttonStyle(.borderless)
         }
@@ -217,7 +221,9 @@ private struct IfBranchSection: View {
     @ViewBuilder
     private func valueField(_ row: Int, numbersOnly: Bool, left: String) -> some View {
         let kindKey = IfConditions.key(row, "kind", branch: branch)
-        let kind = values[kindKey] ?? (numbersOnly ? "number" : "")
+        let stored = values[kindKey] ?? ""
+        // The Text choice isn't there for a number, so a row that was on it moves to Number, which is how it's written too.
+        let kind = numbersOnly && stored.isEmpty ? "number" : stored
 
         VStack(alignment: .leading, spacing: 6) {
             Text("Value")
@@ -375,6 +381,7 @@ extension EditorVariables {
 
 // The digit pad has no minus key, so a sign button shows beside the field while it is being typed in, the same one Set Variable uses. It only exists while its own field has focus, because the keyboard-keeper remembers one button at a time and a condition can have several number fields.
 private struct NumberField: View {
+    @Environment(\.accent) private var accent
     let title: String
     let prompt: String
     @Binding var text: String
@@ -402,7 +409,7 @@ private struct NumberField: View {
                 Button {
                     text = text.hasPrefix("-") ? String(text.dropFirst()) : "-" + text
                 } label: {
-                    SettingsIcon(symbol: "plus.forwardslash.minus", color: .accentColor, weight: .heavy)
+                    SettingsIcon(symbol: "plus.forwardslash.minus", color: accent.fill, weight: .heavy, symbolColor: accent.label)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Make negative or positive")

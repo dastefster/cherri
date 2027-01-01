@@ -1,6 +1,6 @@
 // ===================================
 // Find Builder
-// v0.0.2 BUILD 2026-12-25 10:00
+// v0.0.5 BUILD 2027-01-01 02:34
 // The Find form's own sections: what to search in, one block per filter row (field, comparison, value), All or Any once there's a choice to make, then sort, order and limit. Everything is kept in the action form's dictionary, so the live preview and the Insert button work like they do for every other action.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -37,6 +37,8 @@ struct FindBuilderSection: View {
                             remove(index)
                         } label: {
                             Label("Remove Filter", systemImage: "minus.circle.fill")
+                                // The role colors only the title. In a list, the icon takes the accent color.
+                                .foregroundStyle(.red)
                         }
                         .buttonStyle(.borderless)
                     }
@@ -132,11 +134,12 @@ struct FindBuilderSection: View {
             Toggle("Limit", isOn: $values.flag(FindKeys.limited))
 
             if values[FindKeys.limited] == "true" {
-                Stepper(value: Binding(get: { limit }, set: { values[FindKeys.limit] = String($0) }), in: 1...9999) {
+                Stepper(value: Binding(get: { limit }, set: { values[FindKeys.limit] = String($0) }), in: CatalogFind.limits) {
                     HStack(spacing: 6) {
                         Text("Get")
                         TextField("5", text: $values.text(FindKeys.limit, or: "5"))
                             .keyboardType(.numberPad)
+                            .tidies($values.text(FindKeys.limit), CatalogFind.tidyLimit)
                             .multilineTextAlignment(.center)
                             // The rounded border style paints itself solid black in dark mode, so this draws its own soft fill.
                             .textFieldStyle(.plain)
@@ -219,7 +222,7 @@ private struct FindRowFields: View {
         values[FindKeys.row(index, "field")] = title
     }
 
-    // Going from a date to "in the last 7 days" or back changes what the value is, so it starts over then.
+    // Going from a date to "in the last 7 days" or back changes what the value is, so it starts over then. Otherwise the values stay, even the second one of "is between" while it's hidden, so trying another condition and coming back doesn't cost what was typed. Only the values a condition shows are ever written.
     private func setComparison(_ word: String) {
         let next = row.comparisons.first { $0.word == word }
         if next?.isPeriod != row.comparison.isPeriod {
@@ -248,7 +251,7 @@ private struct FindRowFields: View {
     @ViewBuilder
     private func valueField(_ part: String, kind: String, title: String) -> some View {
         let kindText = $values.text(FindKeys.row(index, kind))
-        let text = $values.text(FindKeys.row(index, part))
+        let text = $values.text(FindKeys.row(index, row.place(of: part, kind: kindText.wrappedValue)))
 
         if row.takesVariable {
             Picker("Value type", selection: kindText) {
@@ -288,7 +291,7 @@ private struct FindRowFields: View {
     private func choiceField(text: Binding<String>, kind: Binding<String>) -> some View {
         if let options = row.field.choices {
             Picker(row.field.name, selection: Binding(
-                get: { options.contains(text.wrappedValue) ? text.wrappedValue : options.first ?? "" },
+                get: { row.choice(text.wrappedValue, kind: "") ?? "" },
                 set: { text.wrappedValue = $0 }
             )) {
                 ForEach(options, id: \.self) { Text($0).tag($0) }
@@ -296,7 +299,7 @@ private struct FindRowFields: View {
             .pickerStyle(.menu)
         } else if let options = row.field.suggestions {
             Picker(row.field.name, selection: Binding(
-                get: { kind.wrappedValue == "other" ? "" : options.contains(text.wrappedValue) ? text.wrappedValue : options.first ?? "" },
+                get: { row.choice(text.wrappedValue, kind: kind.wrappedValue) ?? "" },
                 set: { picked in
                     kind.wrappedValue = picked.isEmpty ? "other" : ""
                     text.wrappedValue = picked
@@ -336,10 +339,8 @@ private struct FindRowFields: View {
             TextField(prompt, text: text, prompt: Text(prompt))
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
-                .onChange(of: text.wrappedValue) { _, typed in
-                    let digits = typed.filter { ("0"..."9").contains($0) }
-                    if digits != typed { text.wrappedValue = digits }
-                }
+                // Long enough for any size or count, and short enough to still be a number.
+                .tidies(text) { String($0.filter { ("0"..."9").contains($0) }.prefix(15)) }
         }
     }
 
@@ -353,6 +354,29 @@ private struct FindRowFields: View {
                 ForEach(units, id: \.self) { Text($0).tag($0) }
             }
             .pickerStyle(.menu)
+        }
+    }
+}
+
+// ===================================
+// TIDY TYPING
+// ===================================
+
+private extension View {
+    // Keeps what a field shows to what it can take, as it's typed or pasted.
+    func tidies(_ text: Binding<String>, _ tidy: @escaping (String) -> String) -> some View {
+        onChange(of: text.wrappedValue) { before, typed in
+            let clean = tidy(typed)
+            guard clean != typed else { return }
+
+            if clean == before {
+                // Putting back the text that was there before the keystroke looks like no change to SwiftUI, and the extra character would stay on screen, so that one has to wait a moment.
+                Task {
+                    if text.wrappedValue == typed { text.wrappedValue = clean }
+                }
+            } else {
+                text.wrappedValue = clean
+            }
         }
     }
 }

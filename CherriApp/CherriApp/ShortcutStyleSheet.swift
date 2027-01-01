@@ -1,6 +1,6 @@
 // ===================================
 // Shortcut Style Sheet
-// v0.0.7 BUILD 2026-12-03 05:35
+// v0.0.8 BUILD 2027-01-01 00:34
 // The name, color and icon editor, plus the small icon tile and header label that show the current style. The editor header and the action picker both open this sheet; changes are written back to the code's '#define' lines by ShortcutStyleEditor.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -64,6 +64,7 @@ struct ShortcutHeaderLabel: View {
 // ===================================
 
 struct ShortcutStyleSheet: View {
+    @Environment(\.accent) private var accent
     let original: ShortcutStyle
     let onApply: (ShortcutStyle) -> Void
 
@@ -176,7 +177,7 @@ struct ShortcutStyleSheet: View {
                             .overlay {
                                 // A ring with a gap, drawn just outside the swatch, the way the Shortcuts picker marks the choice.
                                 Circle()
-                                    .strokeBorder(Color.accentColor, lineWidth: 3)
+                                    .strokeBorder(accent.link, lineWidth: 3)
                                     .padding(-7)
                                     .opacity(selected ? 1 : 0)
                             }
@@ -241,7 +242,7 @@ struct ShortcutStyleSheet: View {
                             ShinyGlyphTile(glyph: glyph, selected: selected, clock: clock, lamp: lamp, travel: travel, space: Self.scrollSpace)
                         } else {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(selected ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground))
+                                .fill(selected ? accent.link.opacity(0.2) : Color(.secondarySystemBackground))
                                 .frame(height: 54)
                                 .overlay {
                                     GlyphPreviewImage(glyph: glyph, size: 20)
@@ -249,7 +250,7 @@ struct ShortcutStyleSheet: View {
                                 }
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0)
+                                        .strokeBorder(accent.link, lineWidth: selected ? 2 : 0)
                                 }
                         }
                     }

@@ -1494,7 +1494,7 @@ func TestWhereMistakesAreReported(t *testing.T) {
 		`filterFiles(nil) where "File Size" > 50MB`:                                                               "like 50 MB",
 		`filterFiles(nil) where "File Size" contains 5 MB`:                                                        "doesn't work with",
 		`alert("hi") where "Name" == "a"`:                                                                         "doesn't take a 'where' filter",
-		`findContacts() where ("Name" == "a" || "Name" == "b")`:                                                   "can't have parentheses",
+		`findContacts() where ("Name" == "a" && "Company" == "b") || "Notes" == "c"`:                              "either one thing or several things",
 		`findCalendarEvents()`:                                                                                    "needs a \"Start Date\"",
 		`findCalendarEvents() where "Title" == "a"`:                                                               "This filter needs \"Start Date\"",
 		`findCalendarEvents() where "Start Date" isToday || "Title" == "a"`:                                       "in parentheses",
@@ -1791,5 +1791,179 @@ func TestImportKeepsAddToVariable(t *testing.T) {
 		if want, got := actionSteps(t, compiled), actionSteps(t, mustCompile(t, imported)); got != want {
 			t.Errorf("%q\n got %s\nwant %s\n%s", source, got, want, imported)
 		}
+	}
+}
+
+// The shape Shortcuts itself writes, from an export of both Claude actions.
+func TestClaudeActions(t *testing.T) {
+	var code = "analyzePhotoWithClaude()\nconst answer = askClaude(\"hello\")\naskClaude(answer, false)\n"
+	var result, err = Compile(code, "Claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var compiled = string(result)
+	for _, wanted := range []string{
+		"com.anthropic.claude.ClaudeCameraCaptureIntent",
+		"com.anthropic.claude.ClaudeAppIntentsExtension",
+		"<string>Q6L2SF6YDW</string>",
+		"<key>message</key>",
+		"<string>hello</string>",
+	} {
+		if !strings.Contains(compiled, wanted) {
+			t.Errorf("missing %s", wanted)
+		}
+	}
+	// Shortcuts leaves the switch out while it's on, and writes it once it's off.
+	if strings.Count(compiled, "<key>ShowWhenRun</key>") != 1 {
+		t.Errorf("ShowWhenRun should be written once, for the action that turns it off")
+	}
+
+	var back, importError = Decompile(result, "Claude")
+	if importError != nil {
+		t.Fatal(importError)
+	}
+	for _, wanted := range []string{"analyzePhotoWithClaude()", "askClaude(\"hello\")", "askClaude(answer, false)"} {
+		if !strings.Contains(back, wanted) {
+			t.Errorf("import lost %s:\n%s", wanted, back)
+		}
+	}
+	if strings.Contains(back, "rawAction") {
+		t.Errorf("imported as a raw action:\n%s", back)
+	}
+}
+
+// Three mistakes every AI model keeps making when it writes Cherri. Each can only mean one thing, so they build.
+func TestForgivesWhatModelsGetWrong(t *testing.T) {
+	var uuid = regexp.MustCompile(`[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}`)
+	var build = func(code string) string {
+		t.Helper()
+		var result, err = Compile(code, "x")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, code)
+		}
+		return uuid.ReplaceAllString(string(result), "")
+	}
+
+	// Written the wrong way, then the right way.
+	for _, pair := range [][2]string{
+		{`#trigger notification ["calendar"] message "dentist"`, `#trigger notification "calendar" message "dentist"`},
+		{`#trigger wifi joined ["Home [5G]", "Work"]`, `#trigger wifi joined "Home [5G]", "Work"`},
+		{`#trigger sound [doorbell, dog]`, `#trigger sound doorbell, dog`},
+		{`#trigger app ["photos", "camera"] closed`, `#trigger app "photos", "camera" closed`},
+		{`#trigger leave [16:00 to 18:00]`, `#trigger leave 16:00 to 18:00`},
+		{`#trigger battery 20 [fallsBelow]`, `#trigger battery 20 fallsBelow`},
+		{`#trigger bluetooth connect ["Car"] // my car`, `#trigger bluetooth connect "Car"`},
+		{`#trigger time 8:00 PM every week on [mon, tue]`, `#trigger time 8:00 PM every week on mon, tue`},
+	} {
+		if build(pair[0]+"\n\nalert(\"a\")") != build(pair[1]+"\n\nalert(\"a\")") {
+			t.Errorf("%s isn't the same as %s", pair[0], pair[1])
+		}
+	}
+
+	if build("const l = list(\"a\")\nconst n = count(l)\nalert(\"{@n} left\")") != build("const l = list(\"a\")\nconst n = count(l)\nalert(\"{n} left\")") {
+		t.Error("{@n} isn't the same as {n} for a constant")
+	}
+	if _, err := Compile("alert(\"{@nobody}\")", "x"); err == nil {
+		t.Error("a name nobody defined has to stay an error")
+	}
+}
+
+func TestFilterWithParentheses(t *testing.T) {
+	var actionsIn = func(code string) []map[string]any {
+		t.Helper()
+		var result, err = Compile(code, "x")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, code)
+		}
+		var shortcut struct {
+			WFWorkflowActions []map[string]any
+		}
+		if _, err = plist.Unmarshal(result, &shortcut); err != nil {
+			t.Fatal(err)
+		}
+		return shortcut.WFWorkflowActions
+	}
+	var parameters = func(action map[string]any) map[string]any {
+		return action["WFWorkflowActionParameters"].(map[string]any)
+	}
+	var prefixAndRows = func(action map[string]any) (any, int) {
+		var value = parameters(action)["WFContentItemFilter"].(map[string]any)["Value"].(map[string]any)
+		return value["WFActionParameterFilterPrefix"], len(value["WFActionParameterFilterTemplates"].([]any))
+	}
+
+	var found = actionsIn(`const mail = findEmails("Date Received", "Latest First", 3) where "Read" == false && ("Subject" contains "urgent" || "Subject" contains "asap") && "Date Received" isToday
+show("{mail}")`)
+	if len(found) != 3 {
+		t.Fatalf("expected find, filter and show, got %d actions", len(found))
+	}
+	var first, second = parameters(found[0]), parameters(found[1])
+	if prefix, rows := prefixAndRows(found[0]); fmt.Sprint(prefix) != "1" || rows != 2 {
+		t.Errorf("the find should match all of 2, got %v of %d", prefix, rows)
+	}
+	if prefix, rows := prefixAndRows(found[1]); fmt.Sprint(prefix) != "0" || rows != 2 {
+		t.Errorf("the filter should match any of 2, got %v of %d", prefix, rows)
+	}
+	if _, hasInput := first["WFContentItemInputParameter"]; hasInput {
+		t.Error("the find has nothing to take in")
+	}
+	// A limit on the first part would throw away mail the second part still has to look at.
+	if first["WFContentItemLimitNumber"] != nil || second["WFContentItemLimitNumber"] == nil || first["WFContentItemSortProperty"] != nil {
+		t.Error("the sort and the limit belong to the last action")
+	}
+	var input = second["WFContentItemInputParameter"].(map[string]any)["Value"].(map[string]any)
+	if input["OutputUUID"] != first["UUID"] || first["UUID"] == second["UUID"] || second["CustomOutputName"] != "mail" {
+		t.Errorf("the filter doesn't take in what the find found: %v", input)
+	}
+
+	// Parentheses that change nothing stay one action.
+	for _, code := range []string{
+		`findEmails() where ("Read" == false && "Date Received" isToday)`,
+		`findEmails() where ("Subject" contains "a" || "Subject" contains "b")`,
+		`findEmails() where "Read" == false && ("Date Received" isToday)`,
+		`findEmails() where "Subject" contains "a" || ("Subject" contains "b" || "Subject" contains "c")`,
+	} {
+		if count := len(actionsIn(code)); count != 1 {
+			t.Errorf("%d actions for %s", count, code)
+		}
+	}
+
+	// Two groups, and a list that's only filtered.
+	if count := len(actionsIn(`findEmails() where ("Subject" contains "a" || "Subject" contains "b") && ("Body" contains "c" || "Body" contains "d")`)); count != 2 {
+		t.Errorf("two groups should be two actions, got %d", count)
+	}
+	var files = actionsIn(`const folder = selectFolder()
+const all = getFolderContents(folder)
+const some = filterFiles(all, 3) where "File Size" > 1 MB && ("Name" contains "a" || "Name" contains "b")`)
+	if len(files) != 4 {
+		t.Fatalf("expected 4 actions, got %d", len(files))
+	}
+	var taken = parameters(files[2])["WFContentItemInputParameter"].(map[string]any)["Value"].(map[string]any)
+	if taken["OutputUUID"] != parameters(files[1])["UUID"] {
+		t.Error("the first filter doesn't take in the folder's files")
+	}
+
+	for _, code := range []string{
+		`findEmails() where ("Read" == false && "Date Received" isToday) || "Subject" contains "a"`,
+		`findEmails() where "Read" == false && "Subject" contains "a" || "Subject" contains "b"`,
+	} {
+		if _, err := Compile(code, "x"); err == nil {
+			t.Errorf("should be an error: %s", code)
+		}
+	}
+}
+
+// What comes back from an import has to build again.
+func TestSplitFilterSurvivesAnImport(t *testing.T) {
+	var result, err = Compile(`const mail = findEmails() where "Read" == false && ("Subject" contains "a" || "Subject" contains "b")`+"\nshow(\"{mail}\")", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code, importError = Decompile(result, "x")
+	if importError != nil || strings.Contains(code, "rawAction") || !strings.Contains(code, "filterEmails(") {
+		t.Fatalf("%v\n%s", importError, code)
+	}
+	if _, err = Compile(code, "x"); err != nil {
+		t.Fatalf("%v\n%s", err, code)
 	}
 }

@@ -1,6 +1,6 @@
 // ===================================
 // Trigger Line
-// v0.0.1 BUILD 2026-12-25 09:12
+// v0.0.2 BUILD 2027-01-01 01:50
 // Writes the #trigger line from what a trigger's form collected, says why one can't be added yet, and works out where in the code it goes.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -114,7 +114,7 @@ nonisolated extension CatalogTriggerField {
         "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
-    // The same test the compiler makes.
+    // Could this be an address at all? The same light test the compiler makes, and no more: nothing here knows whether the address exists or belongs to a contact. Shortcuts settles that when the automation runs.
     static func isAddress(_ text: String, phones: Bool) -> Bool {
         if text.contains("@") { return !text.contains(where: \.isWhitespace) }
         return phones && text.filter { ("0"..."9").contains($0) }.count >= 3
@@ -220,6 +220,45 @@ nonisolated enum ScheduleText {
 nonisolated enum TriggerPlacement {
     private static let setupLines = ["#define", "#include", "#import", "#question", "#trigger"]
 
+    // What's left of a line once its comments are taken out, and whether the next line starts inside one.
+    private static func code(on line: String, startsInComment: Bool) -> (text: String, endsInComment: Bool) {
+        // A name is free text, so // and /* can be part of it. The compiler reads it the same way.
+        if !startsInComment, line.hasPrefix("#define name ") {
+            return (line.trimmingCharacters(in: .whitespacesAndNewlines), false)
+        }
+
+        let characters = Array(line)
+        var text = ""
+        var insideComment = startsInComment
+        var insideQuotes = false
+        var index = 0
+
+        while index < characters.count {
+            let pair = String(characters[index..<min(index + 2, characters.count)])
+
+            if insideComment {
+                if pair == "*/" { insideComment = false }
+                index += pair == "*/" ? 2 : 1
+            } else if insideQuotes {
+                // A \" doesn't end the text.
+                insideQuotes = characters[index] != "\""
+                text += characters[index] == "\\" ? pair : String(characters[index])
+                index += characters[index] == "\\" ? 2 : 1
+            } else if pair == "//" {
+                break
+            } else if pair == "/*" {
+                insideComment = true
+                index += 2
+            } else {
+                insideQuotes = characters[index] == "\""
+                text.append(characters[index])
+                index += 1
+            }
+        }
+
+        return (text.trimmingCharacters(in: .whitespacesAndNewlines), insideComment)
+    }
+
     // Where the line goes, in the units the text view counts, and the text to put there.
     static func place(_ line: String, in source: String) -> (location: Int, text: String) {
         let lines = source.components(separatedBy: "\n")
@@ -228,22 +267,27 @@ nonisolated enum TriggerPlacement {
         var commented = false
         var headerEnd: Int?
         var setup: (end: Int, index: Int)?
+        // A setup line whose comment runs on ends where the comment does. A trigger put any earlier would be commented out.
+        var setupRunsOn = false
 
         scan: for (index, raw) in lines.enumerated() {
-            let text = raw.trimmingCharacters(in: .whitespaces)
+            let startsInComment = insideComment
+            let (text, endsInComment) = code(on: raw, startsInComment: startsInComment)
             let end = offset + raw.utf16.count + (index < lines.count - 1 ? 1 : 0)
+            insideComment = endsInComment
 
-            if insideComment || text.hasPrefix("/*") {
-                insideComment = !text.contains("*/")
-                commented = true
-            } else if text.hasPrefix("//") {
-                commented = true
-            } else if text.isEmpty {
-                if commented, headerEnd == nil { headerEnd = offset }
-            } else if setupLines.contains(where: { text.hasPrefix($0) }) {
+            if setupLines.contains(where: { text.hasPrefix($0) }) {
                 setup = (end, index)
-            } else {
+                setupRunsOn = endsInComment
+            } else if !text.isEmpty {
                 break scan
+            } else if setupRunsOn {
+                setup = (end, index)
+                setupRunsOn = endsInComment
+            } else if startsInComment || !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                commented = true
+            } else if commented, headerEnd == nil {
+                headerEnd = offset
             }
 
             offset = end
@@ -251,7 +295,7 @@ nonisolated enum TriggerPlacement {
 
         if let setup {
             let isLastLine = setup.index == lines.count - 1
-            let next = isLastLine ? "" : lines[setup.index + 1].trimmingCharacters(in: .whitespaces)
+            let next = isLastLine ? "" : lines[setup.index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
             // A blank line keeps the triggers apart from the code under them.
             return (setup.end, (isLastLine ? "\n" : "") + line + "\n" + (next.isEmpty ? "" : "\n"))
         }
@@ -261,7 +305,7 @@ nonisolated enum TriggerPlacement {
             return (headerEnd, "\n" + line + "\n")
         }
 
-        let first = lines.first?.trimmingCharacters(in: .whitespaces) ?? ""
+        let first = lines.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return (0, line + "\n" + (first.isEmpty ? "" : "\n"))
     }
 }

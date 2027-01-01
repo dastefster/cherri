@@ -1,7 +1,7 @@
 // ===================================
 // Settings
-// v0.0.33 BUILD 2026-12-25 22:47
-// Grouped settings list with colored icon tiles: Editor (Appearance), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Online Documentation, Report an Issue, Contact, Diagnostic Log), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
+// v0.0.35 BUILD 2027-01-01 03:49
+// Grouped settings list with colored icon tiles: Editor (Appearance and the Premium editor settings), App Icon, Export (ask before exporting, and where to sign), Import (keep recent shortcuts), Shortcut Actions (the Shortcut Log), Your code (reset), Help (Guide, Documentation, Online Documentation, Report an Issue, Contact, Diagnostic Log), About (an About screen, What's New, compiler version, licenses, privacy policy, a Rate row that opens the App Store review page) and a debug-only Developer section (Reset First Run, Reset What's New, Copy Test Actions for the clipboard spike). App Icon opens a grid picker (see AppIconView).
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -43,13 +43,14 @@ struct SettingsIcon: View {
     let color: Color
     // Thin symbols like plus.forwardslash.minus need more weight than the settings rows use to stay legible on a colored tile.
     var weight: Font.Weight = .semibold
+    var symbolColor: Color = .white
     // A wide symbol like the envelope needs to be smaller than the rest to keep a margin from the tile's edges.
     var size: CGFloat = 15
 
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: size, weight: weight))
-            .foregroundStyle(.white)
+            .foregroundStyle(symbolColor)
             .frame(width: 29, height: 29)
             .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
@@ -76,6 +77,7 @@ struct SettingsLabel: View {
 // ===================================
 
 struct SettingsView: View {
+    @Environment(\.accent) private var accent
     let onShowWelcome: () -> Void
 
     @AppStorage(ExportSettings.confirmKey) private var confirmBeforeExport = false
@@ -120,6 +122,7 @@ struct SettingsView: View {
                 } label: {
                     SettingsLabel(title: "Appearance", symbol: "textformat.size", color: .indigo)
                 }
+                EditorSettingsRows()
             }
             
             Section {
@@ -235,16 +238,16 @@ struct SettingsView: View {
                     Link(destination: reviewURL) {
                         SettingsLabel(title: "Rate on the App Store", symbol: "star.fill", color: Color(red: 0.96, green: 0.74, blue: 0.0))
                     }
-                    .tint(Color("CherriPurpleText"))
+                    .tint(accent.link)
                 }
                 Link(destination: URL(string: "https://cherrilang.org")!) {
                     SettingsLabel(title: "Cherri Language", symbol: "globe", color: .blue)
                 }
-                .tint(Color("CherriPurpleText"))
+                .tint(accent.link)
                 Link(destination: URL(string: "https://dastefster.github.io/cherricuts/privacy.html")!) {
                     SettingsLabel(title: "Privacy Policy", symbol: "hand.raised.fill", color: .blue)
                 }
-                .tint(Color("CherriPurpleText"))
+                .tint(accent.link)
                 NavigationLink {
                     LicensesView()
                 } label: {
@@ -326,16 +329,17 @@ extension Color {
 // ===================================
 
 struct LicensesView: View {
+    @Environment(\.accent) private var accent
     var body: some View {
         List {
             Section {
                 Text("Cherri Shortcuts includes the Cherri compiler, created by the Cherri developers (electrikmilk and contributors) and licensed under the GNU General Public License, version 2. Cherri Shortcuts uses a modified build that adds extra actions, and the source for it is available below.")
                 Link("Cherri (original)", destination: URL(string: "https://github.com/electrikmilk/cherri")!)
-                .tint(Color("CherriPurpleText"))
+                .tint(accent.link)
                 Link("Cherri build used by Cherri Shortcuts", destination: URL(string: "https://github.com/dastefster/cherri")!)
-                .tint(Color("CherriPurpleText"))
+                .tint(accent.link)
                 Link("GNU GPL version 2", destination: URL(string: "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html")!)
-                .tint(Color("CherriPurpleText"))
+                .tint(accent.link)
             } header: {
                 Text("Cherri")
             } footer: {

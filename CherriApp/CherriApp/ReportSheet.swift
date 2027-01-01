@@ -1,6 +1,6 @@
 // ===================================
 // Report Sheet
-// v0.0.6 BUILD 2026-12-21 16:28
+// v0.0.7 BUILD 2027-01-01 00:34
 // The screen behind "Report this error" and the log's "Report an Issue": a note box, an optional email and shortcut link, an Include my code switch that starts off, and a preview of exactly what would be sent. Send saves the report on the phone and sends it to the signing server (ReportUploader), and the sheet then shows the report's ID, or says it will send later when the phone is offline or the server is down; Send by email instead opens the share sheet with the same text. Nothing leaves the phone unless the person taps one of the two.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -23,6 +23,7 @@ struct ReportContext {
 // ===================================
 
 struct ReportSheet: View {
+    @Environment(\.accent) private var accent
     @Environment(\.dismiss) private var dismiss
 
     let context: ReportContext
@@ -237,7 +238,7 @@ struct ReportSheet: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .accentButton()
             .controlSize(.large)
             .disabled(current == nil)
 
@@ -301,7 +302,7 @@ struct ReportSheet: View {
 
     // Offline or the server is down. The report is safe on the phone and goes out on its own, so this only offers a manual nudge.
     private func queuedView(_ report: PendingReport, _ reason: String) -> some View {
-        resultView(symbol: "tray.and.arrow.up.fill", color: Color("CherriPurpleText"), title: "Saved on this phone") {
+        resultView(symbol: "tray.and.arrow.up.fill", color: accent.link, title: "Saved on this phone") {
             Text(reason == "offline"
                  ? "You're offline right now. The report will be sent as soon as you're back online."
                  : "The server couldn't be reached right now. The report will be sent automatically, next time you open the app or your connection comes back.")

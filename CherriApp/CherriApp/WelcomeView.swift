@@ -1,6 +1,6 @@
 // ===================================
 // Welcome Screen
-// v0.0.7 BUILD 2026-12-25 18:08
+// v0.0.8 BUILD 2027-01-01 00:34
 // Shown on first launch (and from the ? button): what Cherri Shortcuts is, the Write, Compile, Export and Import flow, and the privacy facts people should know before exporting or importing.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -12,6 +12,7 @@ import SwiftUI
 // ===================================
 
 struct WelcomeView: View {
+    @Environment(\.accent) private var accent
     let onContinue: () -> Void
 
     var body: some View {
@@ -33,7 +34,7 @@ struct WelcomeView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .accentButton()
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
             .background(.bar)
@@ -84,7 +85,7 @@ struct WelcomeView: View {
         HStack(alignment: .top, spacing: 16) {
             Image(systemName: symbol)
                 .font(.title2)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(accent.link)
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)

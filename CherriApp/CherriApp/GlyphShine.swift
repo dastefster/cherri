@@ -1,6 +1,6 @@
 // ===================================
 // Glyph Shine
-// v0.0.5 BUILD 2026-12-03 08:05
+// v0.0.6 BUILD 2027-01-01 00:34
 // The shiny icon tile for the glyph picker: a dark glass tile lit by a lamp that wanders across the sheet, with columns that drift up and down in opposite directions. One shared clock drives every tile so the motion keeps going while you scroll; each tile's face is drawn once and only moved, not repainted, on most ticks.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -62,6 +62,7 @@ final class GlyphClockTarget: NSObject {
 
 // Always dark, even in light mode: the glyph art is white, and the shine only reads against a dark face.
 struct ShinyGlyphTile: View {
+    @Environment(\.accent) private var accent
     let glyph: ShortcutGlyph
     let selected: Bool
     let clock: GlyphClock
@@ -88,11 +89,11 @@ struct ShinyGlyphTile: View {
                 : Self.light(at: CGPoint(x: frame.midX, y: frame.midY), lamp: Self.wander(lamp, travel: travel, time: clock.time))
             let light = (raw * Self.lightSteps).rounded() / Self.lightSteps
 
-            ShinyTileFace(glyph: glyph, selected: selected, light: light)
+            ShinyTileFace(glyph: glyph, selected: selected, light: light, ring: accent.fill)
                 .equatable()
                 // Painted once into a texture; the drift below just slides that texture.
                 .drawingGroup()
-                .shadow(color: selected ? Color.accentColor.opacity(0.5) : .clear, radius: selected ? 8 : 0)
+                .shadow(color: selected ? accent.fill.opacity(0.5) : .clear, radius: selected ? 8 : 0)
                 // A transform, not .offset: layout offsets are rounded to whole device pixels, so the slow ends of the bob sat still and then jumped a pixel. A transform can land between pixels.
                 .transformEffect(CGAffineTransform(translationX: 0, y: reduceMotion ? 0 : Self.drift(column: column, time: clock.time)))
         }
@@ -139,6 +140,7 @@ private struct ShinyTileFace: View, Equatable {
     let glyph: ShortcutGlyph
     let selected: Bool
     let light: Double
+    let ring: Color
 
     private let radius: CGFloat = 12
 
@@ -173,7 +175,7 @@ private struct ShinyTileFace: View, Equatable {
                 )
             }
             .overlay {
-                shape.strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0)
+                shape.strokeBorder(ring, lineWidth: selected ? 2 : 0)
             }
     }
 }

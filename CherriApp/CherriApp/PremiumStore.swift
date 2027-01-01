@@ -1,8 +1,8 @@
 
 // ===================================
 // Cherri Premium
-// v0.0.4 BUILD 2026-12-03 08:20
-// StoreKit 2 one-time unlock: loads the product, handles purchase and restore, watches for transactions that finish outside the app (Ask to Buy, refunds), and caches the result so the editor never waits on the network. Also defines which themes and icons are free.
+// v0.0.8 BUILD 2027-01-01 04:52
+// StoreKit 2 one-time unlock: loads the product, handles purchase and restore, watches for transactions that finish outside the app (Ask to Buy, refunds), and caches the result so the editor never waits on the network. Also defines which themes, icons and accent colors are free.
 // dev by @dastefster 🍒🔨
 // ===================================
 
@@ -29,6 +29,7 @@ enum PremiumFeatures {
 
     static func themeIsFree(_ id: String) -> Bool { freeThemeIDs.contains(id) }
     static func iconIsFree(_ id: String) -> Bool { freeIconIDs.contains(id) }
+    static func accentIsFree(_ id: String) -> Bool { id == AccentChoice.standard.id }
 
     static var premiumThemeCount: Int {
         EditorTheme.all.filter { !themeIsFree($0.id) }.count
@@ -36,6 +37,10 @@ enum PremiumFeatures {
 
     static var premiumIconCount: Int {
         AppIconOption.all.filter { !iconIsFree($0.id) }.count
+    }
+
+    static var premiumAccentCount: Int {
+        AccentChoice.all.filter { !accentIsFree($0.id) }.count
     }
 }
 
@@ -233,6 +238,10 @@ struct PremiumView: View {
 
             Section("What You Get") {
                 Label("\(PremiumFeatures.premiumThemeCount) more editor themes", systemImage: "paintpalette.fill")
+                Label("Make or import your own themes", systemImage: "swatchpalette.fill")
+                Label("Line numbers, a Tab key, brackets that close themselves, and more editor settings", systemImage: "chevron.left.forwardslash.chevron.right")
+                Label("Your own font files", systemImage: "textformat")
+                Label("\(PremiumFeatures.premiumAccentCount) more button and link colors, plus your own", systemImage: "paintbrush.pointed.fill")
                 Label("\(PremiumFeatures.premiumIconCount) alternate app icons", systemImage: "app.dashed")
                 Label("Supports a one-person indie app", systemImage: "heart.fill")
             }

@@ -1,6 +1,6 @@
 // ===================================
 // Documentation
-// v0.0.21 BUILD 2026-12-25 22:47
+// v0.0.26 BUILD 2027-01-01 04:52
 // In-app reference for everything Cherri Shortcuts does: the editor, the Actions picker, Compile, Export, building with AI, automations, Find actions, third-party app actions, the app's own Shortcuts actions and the Shortcut Log, Settings, and what stays on your device. Content lives in the docTopics array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -74,7 +74,7 @@ let docTopics: [GuideSection] = [
         .tip("Your shortcut's name is sent along with the shortcut to whatever signs it, the signing server or your own Mac, when you Export."),
     ]),
     GuideSection(id: "thirdparty", title: "Third-party app actions", symbol: "square.grid.2x2", blocks: [
-        .text("The **Third-Party Apps** category holds actions for other apps, such as **Scriptable**, **Pythonista** and **Menu Box**. Other categories include actions for apps like Craft, Photos and Reminders."),
+        .text("The **Third-Party Apps** category holds actions for other apps, such as **Claude**, **Scriptable**, **Pythonista** and **Menu Box**. You need the app itself installed to run them. **Ask Claude** sends a message and gives you the answer as text. Other categories include actions for apps like Craft, Photos and Reminders."),
         .text("These shortcuts need the app installed. If you don't have it, Shortcuts shows an install prompt when you add the shortcut."),
         .text("Some actions ask you to choose something when the shortcut runs, like a script, folder, space or list. That's normal: those choices are specific to your device."),
         .text("Newer actions can need a newer version of iOS. If Shortcuts shows an Unknown Action with an Update Shortcuts button, your iOS is older than the action requires. The action's help screen lists any requirement."),
@@ -87,7 +87,8 @@ let docTopics: [GuideSection] = [
         .text("**3. Your AI action.** Put **Get Cherri AI Prompt** in as the whole prompt, with nothing before or after it. The slideshow uses Apple's **Use Model** with **Cloud Pro**. Any action that takes text and gives back text can go here, like **Ask Claude**."),
         .text("**4. Make Shortcut from Cherri Code.** Put the AI's answer in Code. With Use Model it's called **Response**. The action compiles the code, signs it and gives you a shortcut file."),
         .text("**5. Open File.** Tap **Default App** and pick **Shortcuts**. Run it, and Shortcuts opens with your new shortcut, ready to add."),
-        .text("**Which model?** Results vary by model, and stronger ones write better code. Cloud Pro needs iCloud+ with 200 GB or more, and Apple doesn't offer it in every country. Cloud and ChatGPT work too. All of them have usage limits. On-Device can't be used, because the prompt is too long for it."),
+        .text("**Which model?** We recommend **Cloud Pro**. Of the choices in Use Model, it wrote the best code in our tests. It needs iCloud+ with 200 GB or more, and Apple doesn't offer it in every country. If you have a ChatGPT subscription, **ChatGPT** is a good second choice. Plain **Cloud** works too, but it makes more mistakes."),
+        .text("**Other models and limits.** Claude also did very well in our tests, through **Ask Claude**. Every model has usage limits, and the prompt is long, so each shortcut you build counts for more than a normal question. On-Device can't be used, because the prompt is too long for it."),
         .text("**Ask for one thing at a time.** Name the apps, people, lists and times you mean. Say when it should start by itself, like \"every weekday at 7\", and you get an automation."),
         .text("**What's left for you.** Some things only you can pick, like a place, one specific alarm or an NFC tag. Open the new shortcut and look for empty fields. Automations always arrive switched off, so turn each trigger on there."),
         .text("**Notes from the AI.** If it had to leave a step out, or left something for you to pick, the new shortcut starts with a **Comment** that says what. It does nothing when the shortcut runs, so delete it whenever you like."),
@@ -96,7 +97,7 @@ let docTopics: [GuideSection] = [
         .tip("Read a shortcut before you run it, especially one that sends or deletes something. An AI can get it wrong."),
     ]),
     GuideSection(id: "automations", title: "Automations", symbol: "bolt.badge.clock", blocks: [
-        .text("An automation starts a shortcut by itself. Tap **Actions**, then **Automations**, to see every trigger under the same headings Shortcuts uses. Pick one, choose its options, and the app adds a `#trigger` line to the top of your code."),
+        .text("An automation starts a shortcut by itself. Tap **Actions**, then **Automations**, to see every trigger under the same headings Shortcuts uses. Pick one, choose its options, and the app adds a `#trigger` line to the top of your code. Shortcuts can only run triggers on **iOS 27 or later**."),
         .code("#trigger wifi joined \"Studio\"\n#trigger arrive 17:00 to 23:00\n#trigger notification \"messages\" title \"Mom\"\n\nvibrate()"),
         .text("**Several triggers** are fine. The shortcut runs when any one happens. At least one action has to follow, because Shortcuts can't run a trigger by itself."),
         .text("**Daily Routine:** Time of Day, Alarm, Sleep. **Location:** Arrive, Leave. **Communication:** Email, Message. **Connectivity:** Airplane Mode, Wi-Fi, Bluetooth, NFC, CarPlay, Keyboard. **Apps:** App, Wallet, Screenshot, Notification. **Power:** Battery Level, Charger, Low Power Mode. **Environment:** Sound Recognition. **Focus:** every built-in mode."),
@@ -147,6 +148,10 @@ let docTopics: [GuideSection] = [
     GuideSection(id: "settings", title: "Settings", symbol: "gearshape", blocks: [
         .text("Open Settings with the gear at the top left of the editor."),
         .text("**Appearance** controls how the editor looks. Your iPhone's light or dark appearance decides which of two themes the editor uses. Choose them under **Light Mode** and **Dark Mode**, with a live preview of each. They start as **Dracula** in light mode and **Tomorrow Night Bright** in dark mode. Pick a font with Apple's font picker, which shows monospaced fonts only. To add more, tap **Manage Fonts** in the picker and install one. Font size goes from 10 to 28. **Reset to Defaults** puts everything back."),
+        .text("**Custom themes** are part of Premium. Under **Light Mode** or **Dark Mode**, tap **New Theme** to start from the theme you're using and change any color, or **Import Theme** to bring in one made for VS Code (.json), TextMate or Sublime Text (.tmTheme), or Xcode (.xccolortheme). Save the file to Files first. Hold one of your themes to edit, duplicate, share or delete it."),
+        .text("**More Fonts**, also Premium, adds your own TTF and OTF files, and lets you pick from every font on your iPhone, including ones installed by font apps."),
+        .text("**Editor settings** are Premium, and you can try every one in the preview at the top of its screen before you buy. **Indentation** sets what the Tab key does and can indent new lines for you. **Invisible Characters** shows spaces, tabs and line breaks. **Lines** has line numbers, line height, wrapping and a highlight for the line you're on. **Page Guide** draws a line where your code gets long. **Editing** closes brackets and quotes for you and can show the line and column you're at, the same way error messages count them. **Search**, **Formatting** and **Scrolling** fine-tune the rest."),
+        .text("**Above the keyboard**, the magnifying glass opens **find and replace**. The wand **formats your code**: it lines up the indentation, adds spaces after commas and removes extra blank lines, without changing what your shortcut does. Undo takes it back in one step. Both are free. With Premium there is also a **Tab** key, the arrow. Hold it to move a line back out."),
         .text("**Ask Before Exporting** adds a confirmation before Export (off by default). **Show Export Tip** shows the reminder about the Shortcuts icon in the share sheet on every export (off by default; it always appears once, the first time you export)."),
         .text("**Shortcut Log**, under **Shortcut Actions**, opens the log written by the Log Step and Log If actions. The Shortcut Log page explains what's in it."),
         .text("**Reset Editor to Starter Code** replaces everything in the editor with the starter code. It asks first, and it can't be undone."),

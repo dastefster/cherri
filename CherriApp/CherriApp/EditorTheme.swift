@@ -1,6 +1,6 @@
 // ===================================
 // Editor Themes, Fonts and Settings Keys
-// v0.0.10 BUILD 2026-11-11 16:16
+// v0.0.13 BUILD 2027-01-01 04:52
 // Color themes (each with light or dark use), monospaced font choices, and the saved-settings keys shared by the editor and the Settings screens.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -29,6 +29,8 @@ struct EditorTheme: Identifiable, Hashable {
     var symbolOverride: UIColor? = nil
     // A frame around the editor, for themes whose background would otherwise melt into the screen.
     var border: UIColor? = nil
+    // Tells two versions of the same custom theme apart.
+    var revision = ""
 
     var symbol: UIColor {
         symbolOverride ?? keyword
@@ -47,14 +49,30 @@ struct EditorTheme: Identifiable, Hashable {
 struct EditorStyle {
     let font: UIFont
     let theme: EditorTheme
+    // The Premium editor settings. Without Premium these are the defaults.
+    var options = EditorOptions()
+    // Whether the Premium Tab key rides above the keyboard. Find and Format are there for everyone.
+    var showsTabKey = false
 
     // Changes whenever something visible changes, so the editor only restyles when it has to.
     var key: String {
-        "\(theme.id)|\(font.fontName)|\(font.pointSize)"
+        "\(theme.id)|\(theme.revision)|\(font.fontName)|\(font.pointSize)|\(showsTabKey)|\(options)"
+    }
+
+    // What plain text looks like, before any coloring.
+    var attributes: [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.tabStops = []
+        paragraph.defaultTabInterval = (" " as NSString).size(withAttributes: [.font: font]).width * CGFloat(options.tabWidth) + CGFloat(options.letterSpacing) * CGFloat(options.tabWidth)
+
+        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: theme.text, .paragraphStyle: paragraph]
+        if options.letterSpacing != 0 { attributes[.kern] = options.letterSpacing }
+        return attributes
     }
 }
 
-private extension UIColor {
+// Also used by AccentColors.swift.
+extension UIColor {
     convenience init(hex: UInt32) {
         self.init(
             red: CGFloat((hex >> 16) & 0xFF) / 255,
@@ -77,7 +95,7 @@ extension EditorTheme {
     }
 
     static func theme(id: String) -> EditorTheme {
-        all.first(where: { $0.id == id }) ?? standard
+        all.first(where: { $0.id == id }) ?? CustomThemes.theme(id: id) ?? standard
     }
 
     // Follows the system light and dark appearance. Dark mode keeps the system's own colors. Light mode gets a white card with a thin purple frame
@@ -261,13 +279,14 @@ enum EditorSettings {
     static let defaultLightThemeID = "dracula"
     static let defaultDarkThemeID = "tomorrow-night-bright"
 
-    static func style(fontID: String, size: Double, lightID: String, darkID: String, dark: Bool, premium: Bool) -> EditorStyle {
-        let font = uiFont(id: fontID, size: CGFloat(size))
+    static func style(fontID: String, size: Double, lightID: String, darkID: String, dark: Bool, premium: Bool, savedOptions: String = "") -> EditorStyle {
+        // A font file someone added themselves is Premium too.
+        let font = uiFont(id: premium || !FontLibrary.contains(fontID) ? fontID : systemFontID, size: CGFloat(size))
 
         // A premium theme saved before the paywall existed, or before a refund, drops back to the standard theme instead of staying unlocked.
         let wanted = dark ? darkID : lightID
         let id = premium || PremiumFeatures.themeIsFree(wanted) ? wanted : defaultThemeID
         let theme = EditorTheme.theme(id: id)
-        return EditorStyle(font: font, theme: theme)
+        return EditorStyle(font: font, theme: theme, options: premium ? EditorOptions(saved: savedOptions) : EditorOptions(), showsTabKey: premium)
     }
 }

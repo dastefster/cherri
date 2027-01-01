@@ -1,6 +1,6 @@
 // ===================================
 // Action Grabber View
-// v0.0.6 BUILD 2026-11-23 10:35
+// v0.0.7 BUILD 2027-01-01 00:34
 // Lists every action in a downloaded shortcut so the person can tap the ones they want, then copies them to the clipboard to paste into another shortcut in the Shortcuts app. An action that contains other actions is selected together with everything inside it; tapping one of the actions inside takes just that one. If the selection reads from actions that aren't selected, it says so and offers to include them, so a paste never lands with broken variable links. A search box narrows the list for long shortcuts, and Select Range takes everything between two taps (blocks it touches come in whole).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -12,6 +12,7 @@ import SwiftUI
 // ===================================
 
 struct ActionGrabberView: View {
+    @Environment(\.accent) private var accent
     let fetched: ShortcutImporter.Fetched
 
     @Environment(\.dismiss) private var dismiss
@@ -121,7 +122,7 @@ struct ActionGrabberView: View {
             // The first tap of a range is marked with a flag until the second tap closes it.
             Image(systemName: isRangeStart ? "flag.circle.fill" : (selected ? "checkmark.circle.fill" : "circle"))
                 .font(.title3)
-                .foregroundStyle(selected || isRangeStart ? Color("CherriPurpleText") : Color.helperText)
+                .foregroundStyle(selected || isRangeStart ? accent.link : Color.helperText)
 
             // Indentation shows how deep an action sits inside If, Repeat and Menu blocks.
             Color.clear.frame(width: CGFloat(row.indent) * 16, height: 1)
@@ -194,7 +195,7 @@ struct ActionGrabberView: View {
                 Spacer(minLength: 8)
                 Button("Include Them") { change(selection.union(missing)) }
                     .buttonStyle(.borderless)
-                    .tint(Color("CherriPurpleText"))
+                    .tint(accent.link)
             }
             Text("Your picks use values these make. Without them, the links break when pasted.")
                 .font(.footnote)
@@ -230,8 +231,7 @@ struct ActionGrabberView: View {
                 Text(selection.isEmpty ? "Select Actions to Copy" : "Copy \(selection.count) Action\(selection.count == 1 ? "" : "s")")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color("CherriPurpleText"))
+            .accentButton()
             .controlSize(.large)
             .disabled(selection.isEmpty)
         }

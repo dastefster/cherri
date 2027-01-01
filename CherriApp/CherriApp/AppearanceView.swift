@@ -1,11 +1,12 @@
 // ===================================
 // Appearance Settings
-// v0.0.10 BUILD 2026-11-11 16:58
-// Live code preview, light and dark theme pickers (they follow the system appearance), font picker, font size stepper, and App Icon picker.
+// v0.0.17 BUILD 2027-01-01 05:51
+// Live code preview, light and dark theme pickers (they follow the system appearance), font picker, font size stepper, and the button and link color.
 // dev by @dastefster 🍒🔨
 // ===================================
 
 import SwiftUI
+import UniformTypeIdentifiers
 import UIKit
 
 // ===================================
@@ -17,13 +18,21 @@ struct AppearanceView: View {
     @AppStorage(EditorSettings.sizeKey) private var fontSize = EditorSettings.defaultSize
     @AppStorage(EditorSettings.lightKey) private var lightID = EditorSettings.defaultLightThemeID
     @AppStorage(EditorSettings.darkKey) private var darkID = EditorSettings.defaultDarkThemeID
+    @AppStorage(AccentSettings.key) private var accentID = AccentChoice.standard.id
     @AppStorage(PremiumStore.unlockedKey) private var isPremium = false
     @Environment(\.colorScheme) private var colorScheme
     @State private var showingFontPicker = false
+    @State private var showingPremium = false
+    @State private var imageSource: ImageColorSource?
+    @State private var showingGingerella = false
+    @State private var imageColor: UInt32?
 
     private var style: EditorStyle {
         EditorSettings.style(fontID: fontID, size: fontSize, lightID: lightID, darkID: darkID, dark: colorScheme == .dark, premium: isPremium)
     }
+
+    // Goes by what the editor will really show, so a custom theme that was deleted reads as Default.
+    private func themeName(_ id: String) -> String { EditorTheme.theme(id: id).name }
 
     var body: some View {
         List {
@@ -37,13 +46,13 @@ struct AppearanceView: View {
                 NavigationLink {
                     ThemeListView(title: "Light Mode Theme", selection: $lightID, fontID: fontID, fontSize: fontSize)
                 } label: {
-                    LabeledContent("Light Mode", value: EditorTheme.theme(id: lightID).name)
+                    LabeledContent("Light Mode", value: themeName(lightID))
                 }
 
                 NavigationLink {
                     ThemeListView(title: "Dark Mode Theme", selection: $darkID, fontID: fontID, fontSize: fontSize)
                 } label: {
-                    LabeledContent("Dark Mode", value: EditorTheme.theme(id: darkID).name)
+                    LabeledContent("Dark Mode", value: themeName(darkID))
                 }
             } header: {
                 Text("Editor Theme")
@@ -58,13 +67,23 @@ struct AppearanceView: View {
                 } label: {
                     HStack {
                         Text("Font")
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                         Spacer()
                         Text(EditorSettings.fontDisplayName(id: fontID))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    }
+                }
+
+                NavigationLink {
+                    MoreFontsView(fontID: $fontID)
+                } label: {
+                    HStack {
+                        Text("More Fonts")
+                        Spacer()
+                        if !isPremium { PremiumBadge() }
                     }
                 }
 
@@ -83,18 +102,26 @@ struct AppearanceView: View {
                         .labelsHidden()
                 }
             }
-            
+
+            AccentSection(selection: $accentID, onUnlock: { showingPremium = true }, imageSource: $imageSource, imageColor: $imageColor, onGingerella: { showingGingerella = true })
+
             Section {
                 Button("Reset to Defaults", role: .destructive) {
                     fontID = EditorSettings.systemFontID
                     fontSize = EditorSettings.defaultSize
                     lightID = EditorSettings.defaultLightThemeID
                     darkID = EditorSettings.defaultDarkThemeID
+                    accentID = AccentChoice.standard.id
                 }
             }
         }
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
+        .picksImageColor(from: $imageSource) { imageColor = $0 }
+        .gingerella(isShowing: $showingGingerella)
+        .sheet(isPresented: $showingPremium) {
+            PremiumSheet()
+        }
         .sheet(isPresented: $showingFontPicker) {
             FontPicker(
                 onPick: { name in
@@ -140,7 +167,7 @@ struct CodePreview: UIViewRepresentable {
         // The list row clips its contents to the system's rounded card shape (about 26pt, continuous). Matching it here lets a theme's border follow the same curve instead of being cut off at the corners.
         textView.layer.cornerRadius = 26
         textView.layer.cornerCurve = .continuous
-        textView.textContainerInset = UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        textView.baseInset = UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
         textView.text = Self.sample
         textView.hidesFrame = style.theme.id == EditorSettings.defaultThemeID
 
@@ -175,6 +202,11 @@ struct CodePreview: UIViewRepresentable {
 // THEME PICKER
 // ===================================
 
+private struct SharedThemeFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
 struct ThemeListView: View {
     let title: String
     @Binding var selection: String
@@ -185,6 +217,13 @@ struct ThemeListView: View {
     @State private var showingPremium = false
     // A locked theme can be previewed without being selected, so the paywall isn't the first look at it.
     @State private var previewID: String?
+    @AppStorage(CustomThemes.key) private var savedThemes = ""
+    @State private var editing: CustomTheme?
+    @State private var importing = false
+    @State private var importFailed = false
+    @State private var sharing: SharedThemeFile?
+
+    private var customThemes: [CustomTheme] { CustomThemes.decode(savedThemes) }
 
     private func isLocked(_ id: String) -> Bool {
         !isPremium && !PremiumFeatures.themeIsFree(id)
@@ -216,6 +255,8 @@ struct ThemeListView: View {
                 }
             }
 
+            customSection
+
             Section {
                 ForEach(EditorTheme.all) { theme in
                     Button {
@@ -229,7 +270,7 @@ struct ThemeListView: View {
                         HStack(spacing: 14) {
                             swatch(theme)
                             Text(theme.name)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.primary)
                             if isLocked(theme.id) {
                                 PremiumBadge()
                             }
@@ -239,7 +280,7 @@ struct ThemeListView: View {
                                     .foregroundStyle(.tint)
                             } else if theme.id == previewID {
                                 Image(systemName: "eye")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondary)
                             }
                         }
                     }
@@ -251,6 +292,129 @@ struct ThemeListView: View {
         .sheet(isPresented: $showingPremium) {
             PremiumSheet()
         }
+        .sheet(item: $editing) { theme in
+            ThemeEditorView(theme: theme, isNew: !customThemes.contains { $0.id == theme.id }, fontID: fontID, fontSize: fontSize, onSave: save)
+        }
+        .sheet(item: $sharing) { file in
+            ShareSheet(url: file.url)
+        }
+        // Theme files come in types iOS has never heard of, so any file can be picked and the reader decides.
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+            guard case .success(let file) = result else { return }
+            read(file)
+        }
+        .alert("Couldn't Read That Theme", isPresented: $importFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("It works with theme files for VS Code (.json), TextMate and Sublime Text (.tmTheme), and Xcode (.xccolortheme), plus themes shared from Cherri Shortcuts.")
+        }
+    }
+
+    // ===================================
+    // CUSTOM THEMES
+    // ===================================
+
+    private var customSection: some View {
+        Section {
+            ForEach(customThemes) { theme in
+                Button {
+                    unlocked {
+                        selection = theme.id
+                        previewID = nil
+                    }
+                } label: {
+                    HStack(spacing: 14) {
+                        swatch(theme.editorTheme)
+                        Text(theme.name)
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        if theme.id == selection {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(.tint)
+                        }
+                    }
+                }
+                .swipeActions {
+                    Button("Delete", systemImage: "trash", role: .destructive) { delete(theme) }
+                    Button("Edit", systemImage: "pencil") { unlocked { editing = theme } }
+                        .tint(.blue)
+                }
+                .contextMenu {
+                    Button("Edit", systemImage: "pencil") { unlocked { editing = theme } }
+                    Button("Duplicate", systemImage: "plus.square.on.square") {
+                        unlocked { editing = CustomTheme(name: CustomThemes.freeName(theme.name, in: customThemes), colors: theme.colors) }
+                    }
+                    Button("Share", systemImage: "square.and.arrow.up") { share(theme) }
+                    Button("Delete", systemImage: "trash", role: .destructive) { delete(theme) }
+                }
+            }
+
+            Button {
+                // Starts as a copy of the theme in use, so nobody begins with a blank page.
+                unlocked { editing = CustomTheme(copying: EditorTheme.theme(id: selection), name: CustomThemes.freeName("My Theme", in: customThemes)) }
+            } label: {
+                premiumLabel("New Theme", symbol: "plus")
+            }
+            Button {
+                unlocked { importing = true }
+            } label: {
+                premiumLabel("Import Theme", symbol: "square.and.arrow.down")
+            }
+        } header: {
+            Text("Custom")
+        } footer: {
+            Text("Import works with VS Code, TextMate, Sublime Text and Xcode themes. Hold one of yours to edit or share it.")
+                .foregroundStyle(Color.helperText)
+        }
+    }
+
+    private func premiumLabel(_ title: String, symbol: String) -> some View {
+        HStack {
+            Label(title, systemImage: symbol)
+            Spacer()
+            if !isPremium { PremiumBadge() }
+        }
+    }
+
+    private func unlocked(_ action: () -> Void) {
+        if isPremium { action() } else { showingPremium = true }
+    }
+
+    private func save(_ theme: CustomTheme) {
+        var themes = customThemes
+        if let index = themes.firstIndex(where: { $0.id == theme.id }) {
+            themes[index] = theme
+        } else {
+            themes.append(theme)
+            selection = theme.id
+        }
+        savedThemes = CustomThemes.encode(themes)
+        previewID = nil
+    }
+
+    private func delete(_ theme: CustomTheme) {
+        savedThemes = CustomThemes.encode(customThemes.filter { $0.id != theme.id })
+        if selection == theme.id { selection = EditorSettings.defaultThemeID }
+    }
+
+    private func read(_ file: URL) {
+        let isGranted = file.startAccessingSecurityScopedResource()
+        defer { if isGranted { file.stopAccessingSecurityScopedResource() } }
+
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size <= ThemeFile.sizeLimit, let data = try? Data(contentsOf: file), var theme = ThemeFile.read(data, fileName: file.lastPathComponent) else {
+            importFailed = true
+            return
+        }
+        theme.name = CustomThemes.freeName(theme.name, in: customThemes)
+        save(theme)
+    }
+
+    private func share(_ theme: CustomTheme) {
+        let name = theme.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
+        let url = URL.temporaryDirectory.appending(path: name + ".json")
+        guard (try? ThemeFile.data(for: theme).write(to: url)) != nil else { return }
+        sharing = SharedThemeFile(url: url)
     }
 
     // A tiny sample of the theme: its background with a few of its colors on top.
@@ -272,6 +436,7 @@ struct ThemeListView: View {
 
 // Apple's own font picker, limited to monospaced fonts. It has search, Recents, and a My Fonts tab for fonts installed on the phone.
 struct FontPicker: UIViewControllerRepresentable {
+    var monospacedOnly = true
     let onPick: (String) -> Void
     let onCancel: () -> Void
 
@@ -281,7 +446,7 @@ struct FontPicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIFontPickerViewController {
         let configuration = UIFontPickerViewController.Configuration()
-        configuration.filteredTraits = [.traitMonoSpace]
+        if monospacedOnly { configuration.filteredTraits = [.traitMonoSpace] }
         configuration.includeFaces = false
 
         let picker = UIFontPickerViewController(configuration: configuration)

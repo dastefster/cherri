@@ -1,6 +1,6 @@
 // ===================================
 // Action Form
-// v0.0.28 BUILD 2026-12-25 13:00
+// v0.0.29 BUILD 2027-01-01 00:34
 // Fill-in form for one action: a field per parameter in plain words, a live preview of the Cherri call, and an Insert button that writes the call with nil in any skipped slot. A list slot, or any slot that can be repeated (List, Email Address, URL, ...), takes its items in rows like the Shortcuts app's List action. Any field that can hold a variable has a menu of the ones in the code. An action that returns something can be given a name, so later actions can use that result.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -344,6 +344,7 @@ struct ItemRowsEditor: View {
 }
 
 private struct ParamField: View {
+    @Environment(\.accent) private var accent
     let param: CatalogParam
     @Binding var value: String
     let variables: [String]
@@ -494,7 +495,7 @@ private struct ParamField: View {
         Button {
             value = value.hasPrefix("-") ? String(value.dropFirst()) : "-" + value
         } label: {
-            SettingsIcon(symbol: "plus.forwardslash.minus", color: .accentColor, weight: .heavy)
+            SettingsIcon(symbol: "plus.forwardslash.minus", color: accent.fill, weight: .heavy, symbolColor: accent.label)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel("Make negative or positive")

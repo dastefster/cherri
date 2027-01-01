@@ -1,6 +1,6 @@
 // ===================================
 // Diagnostic Log View
-// v0.0.5 BUILD 2026-12-21 17:16
+// v0.0.6 BUILD 2027-01-01 00:34
 // Read-only viewer for the app's Diagnostic Log, reached from Settings: compact monospaced rows (time, level, category, message) oldest to newest, opened scrolled to the latest line, with an All / Problems / Errors filter. A line with more to read (a long error, or the code a shortcut action was given) sits on a faint gray card with a chevron and unfolds in place. Copy, Share and Report an Issue buttons. There is no pause or clear on purpose: it is the app's own log, trimmed automatically.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -13,6 +13,7 @@ import UIKit
 // ===================================
 
 struct DiagnosticLogView: View {
+    @Environment(\.accent) private var accent
     @Environment(\.scenePhase) private var scenePhase
     @State private var entries: [DiagnosticEntry] = []
     @State private var filter = Filter.all
@@ -121,10 +122,10 @@ struct DiagnosticLogView: View {
             Button { showingReport = true } label: {
                 Label("Report an Issue", systemImage: "flag.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color("CherriPurpleText"))
+                    .foregroundStyle(accent.link)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 11)
-                    .background(Capsule().fill(Color("CherriPurpleText").opacity(0.15)))
+                    .background(Capsule().fill(accent.link.opacity(0.15)))
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
@@ -188,6 +189,7 @@ private final class RowFrame {
 
 // One line per entry, colored by part, so a whole failed export fits on a screen. A line with more to read shows its headline with a chevron and unfolds in place, so the log stays short until someone asks for the rest. Warnings and errors get a faint tint behind them so they stand out while scrolling.
 private struct DiagnosticRow: View {
+    @Environment(\.accent) private var accent
     let entry: DiagnosticEntry
     // Called after the row unfolds, with where the row sits, so the screen can keep it in view.
     let onUnfold: (RowFrame) -> Void
@@ -205,7 +207,7 @@ private struct DiagnosticRow: View {
         word.foregroundColor = level.tint
 
         var category = AttributedString(entry.category.padding(toLength: 7, withPad: " ", startingAt: 0) + " ")
-        category.foregroundColor = Color("CherriPurpleText")
+        category.foregroundColor = accent.link
 
         return time + word + category + AttributedString(entry.headline)
     }

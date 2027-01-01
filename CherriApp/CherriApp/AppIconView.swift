@@ -1,6 +1,6 @@
 // ===================================
 // App Icon Picker
-// v0.0.13 BUILD 2026-12-03 08:20
+// v0.0.15 BUILD 2027-01-01 03:26
 // Grid of the available app icons with a preview of each; tapping one switches the Home Screen icon.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -29,6 +29,7 @@ struct AppIconOption: Identifiable {
         AppIconOption(id: "AppIcon-Original", title: "Original", preview: "IconPreviewOriginal"),
         AppIconOption(id: "AppIcon-Minimal", title: "Minimal", preview: "IconPreviewMinimal"),
         AppIconOption(id: "AppIcon-Shortcuts", title: "Shortcuts", preview: "IconPreviewShortcuts"),
+        AppIconOption(id: "AppIcon-CherryOnTop", title: "Cherry on Top", preview: "IconPreviewCherryOnTop"),
         // A thank-you to the friend who shares the Auto Message shortcut with Stefan; free so a tester without Premium can still pick it.
         AppIconOption(id: "AppIcon-AutoMessage", title: "AutoMessage", preview: "IconPreviewAutoMessage"),
     ]
@@ -43,6 +44,7 @@ struct AppIconOption: Identifiable {
 // ===================================
 
 struct AppIconView: View {
+    @Environment(\.accent) private var accent
     @State private var activeIcon: String = UIApplication.shared.alternateIconName ?? "AppIcon"
     // Blocks stacked requests: a second call while iOS is still showing its change alert can fail.
     @State private var changing = false
@@ -60,7 +62,7 @@ struct AppIconView: View {
             }
             .padding()
 
-            Text("Classic, Glass, Original and Minimal can follow your iPhone's light and dark appearance. Touch and hold the Home Screen until the apps wiggle, tap **Edit** or the **paintbrush** in the top-left corner, then go to **Customize → Dark → Auto**. Purple and AutoMessage stay as chosen.")
+            Text("Classic, Glass, Original, Minimal, Shortcuts and Cherry on Top can follow your iPhone's light and dark appearance. Touch and hold the Home Screen until the apps wiggle, tap **Edit** or the **paintbrush** in the top-left corner, then go to **Customize → Dark → Auto**. Purple and AutoMessage stay as chosen.")
                 .font(.footnote)
                 .foregroundStyle(Color.helperText)
                 .padding(.horizontal)
@@ -92,7 +94,7 @@ struct AppIconView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: selected ? 3 : 1)
+                            .strokeBorder(selected ? accent.link : Color.secondary.opacity(0.3), lineWidth: selected ? 3 : 1)
                     )
                     .overlay(alignment: .topTrailing) {
                         if locked {

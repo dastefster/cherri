@@ -1,6 +1,6 @@
 // ===================================
 // Picker Form Tests
-// v0.0.7 BUILD 2026-12-25 13:58
+// v0.0.11 BUILD 2027-01-01 02:48
 // Compiles everything the Automations and Find forms can write, one menu choice at a time, and every pick from a variable menu, so no choice in the app can end in a compiler error.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -214,6 +214,127 @@ struct PickerFormTests {
         #expect(placed("alert(\"a\")\n#trigger nope\n") == "#trigger nfc\n\nalert(\"a\")\n#trigger nope\n")
     }
 
+    // Comments are where a trigger can land somewhere it does nothing. Every result is compiled too, and the trigger has to reach the shortcut.
+    @Test func commentsNeverSwallowATrigger() {
+        func placed(_ source: String) -> String {
+            let (location, text) = TriggerPlacement.place("#trigger nfc", in: source)
+            return (source as NSString).replacingCharacters(in: NSRange(location: location, length: 0), with: text)
+        }
+        func reachesTheShortcut(_ code: String) -> Bool {
+            var error: NSError?
+            guard let compiled = CherriCompile(code, "Test", &error), error == nil,
+                  let plist = try? PropertyListSerialization.propertyList(from: compiled, format: nil),
+                  let xml = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) else { return false }
+            return String(decoding: xml, as: UTF8.self).range(of: "nfc", options: .caseInsensitive) != nil
+        }
+
+        let cases: [(name: String, source: String, expected: String)] = [
+            ("opens and closes on one line",
+             "/* My shortcut */\n\nalert(\"a\")",
+             "/* My shortcut */\n\n#trigger nfc\n\nalert(\"a\")"),
+            ("one line, right above the code",
+             "/* My shortcut */\nalert(\"a\")",
+             "#trigger nfc\n\n/* My shortcut */\nalert(\"a\")"),
+            ("one-line comment between setup lines",
+             "#define name A\n/* why red */\n#define color red\n\nalert(\"a\")",
+             "#define name A\n/* why red */\n#define color red\n#trigger nfc\n\nalert(\"a\")"),
+            ("// between setup lines",
+             "#define name A\n// why red\n\n#define color red\nalert(\"a\")",
+             "#define name A\n// why red\n\n#define color red\n#trigger nfc\n\nalert(\"a\")"),
+            ("long comment between setup lines, with a fake one inside",
+             "#define name A\n/*\n#define color blue\n\n*/\n#define color red\n\nalert(\"a\")",
+             "#define name A\n/*\n#define color blue\n\n*/\n#define color red\n#trigger nfc\n\nalert(\"a\")"),
+            ("comment after a setup line",
+             "#define color red // or blue\n\nalert(\"a\")",
+             "#define color red // or blue\n#trigger nfc\n\nalert(\"a\")"),
+            ("comment that starts after a setup line and runs on",
+             "#define color red /* or\nblue */\n\nalert(\"a\")",
+             "#define color red /* or\nblue */\n#trigger nfc\n\nalert(\"a\")"),
+            ("comment after an include",
+             "#include 'actions/calendar' /* dates */\n\nalert(\"a\")",
+             "#include 'actions/calendar' /* dates */\n#trigger nfc\n\nalert(\"a\")"),
+            ("comment that starts after a question and runs on",
+             "#question who \"Who's there?\" \"Bob\" /* asked\non import */\n\nalert(\"a\")",
+             "#question who \"Who's there?\" \"Bob\" /* asked\non import */\n#trigger nfc\n\nalert(\"a\")"),
+            ("comment marks inside quotes",
+             "#question who \"A /* or \\\" // B?\" \"Bob\"\n#define color red\n\nalert(\"a\")",
+             "#question who \"A /* or \\\" // B?\" \"Bob\"\n#define color red\n#trigger nfc\n\nalert(\"a\")"),
+            ("comment for the code under the setup lines",
+             "#define color red\n/* says hi */\nalert(\"a\")",
+             "#define color red\n#trigger nfc\n\n/* says hi */\nalert(\"a\")"),
+            ("closes and opens again on one line",
+             "/* one\ntwo */ /* three\nfour */\n\nalert(\"a\")",
+             "/* one\ntwo */ /* three\nfour */\n\n#trigger nfc\n\nalert(\"a\")"),
+            ("/*/ opens a comment, it doesn't close one",
+             "/*/\n#define color blue\n*/\n\nalert(\"a\")",
+             "/*/\n#define color blue\n*/\n\n#trigger nfc\n\nalert(\"a\")"),
+            ("/* inside a // comment",
+             "// not a /* real one\n#define color red\n\nalert(\"a\")",
+             "// not a /* real one\n#define color red\n#trigger nfc\n\nalert(\"a\")"),
+            ("comment marks in the name",
+             "#define name AC/DC // a /* b\n#define color red\n\nalert(\"a\")",
+             "#define name AC/DC // a /* b\n#define color red\n#trigger nfc\n\nalert(\"a\")"),
+            ("nothing but spaces", "   ", "#trigger nfc\n   "),
+            ("nothing but blank lines", "\n\n", "#trigger nfc\n\n\n"),
+            ("nothing but a comment", "/* My shortcut */", "#trigger nfc\n\n/* My shortcut */"),
+            ("nothing but a comment and a blank line", "// My shortcut\n\n", "// My shortcut\n\n#trigger nfc\n\n"),
+            ("code after a comment on the same line",
+             "/* hi */ alert(\"a\")\n\n#define color red",
+             "#trigger nfc\n\n/* hi */ alert(\"a\")\n\n#define color red"),
+        ]
+
+        for (name, source, expected) in cases {
+            let result = placed(source)
+            #expect(result == expected, "\(name)")
+            #expect(Self.compileError(source) == nil, "\(name)")
+            #expect(reachesTheShortcut(result), "the trigger doesn't reach the shortcut: \(name)")
+        }
+        #expect(!reachesTheShortcut("alert(\"a\")"))
+        #expect(!reachesTheShortcut("/*\n#trigger nfc\n*/\nalert(\"a\")"))
+
+        // Windows line endings, from code pasted out of an email or a file.
+        #expect(placed("#define name A\r\n\r\n#define color red\r\n\r\nalert(\"a\")").contains("color red\r\n#trigger nfc\n"))
+    }
+
+    // The editor colors a name as plain text, and everything under it like it would without the name.
+    @Test func namesDontChangeTheColorsUnderThem() {
+        let style = EditorStyle(font: .monospacedSystemFont(ofSize: 15, weight: .regular), theme: EditorTheme.theme(id: "dracula"))
+        let code = "#define color red\n\nconst photos = selectPhotos(true)\nalert(\"it's {photos}\", 'raw')\n"
+
+        func colors(_ source: String, from offset: Int) -> [UIColor] {
+            let storage = NSTextStorage(string: source)
+            CherriHighlighter.apply(to: storage, style: style)
+            return (offset..<storage.length).compactMap { storage.attribute(.foregroundColor, at: $0, effectiveRange: nil) as? UIColor }
+        }
+
+        let expected = colors(code, from: 0)
+        #expect(Set(expected).count > 4)
+        for name in ["Stefan's Date/Time", "AC/DC // live", "a /* b", "Say \"hi", "if photos for 5", "Plain"] {
+            let line = "#define name \(name)\n"
+            #expect(colors(line + code, from: line.utf16.count) == expected, "\(name)")
+            // All one color after "#define".
+            #expect(Set(colors(line.trimmingCharacters(in: .newlines) + "\n" + code, from: 7).prefix(line.utf16.count - 8)) == [style.theme.text], "\(name)")
+        }
+
+        var nesting = Nesting()
+        nesting.feed("#define name Stefan's { /* thing")
+        #expect(nesting.depth == 0 && !nesting.inBlockComment)
+    }
+
+    // The form's check and the compiler's check have to agree. Neither one says the address exists or belongs to a contact.
+    @Test func addressesAreJudgedLikeTheCompiler() {
+        func quoted(_ text: String) -> String { "\"" + text + "\"" }
+        let addresses = ["sam@example.com", "sam+work@example.co.uk", "@", "sam@", "sam @example.com", "sam", "", "911", "12", "+1 (555) 555-0100", "1a2b3c", "Mom 555", "٣٤٥"]
+
+        // A non-breaking space, which comes along when an address is copied off a web page. The form is the stricter one here.
+        #expect(!CatalogTriggerField.isAddress("sam@exa\u{00A0}mple.com", phones: false))
+
+        for address in addresses {
+            #expect(CatalogTriggerField.isAddress(address, phones: false) == (Self.triggerError("#trigger email sender \(quoted(address))") == nil), "email: \(address)")
+            #expect(CatalogTriggerField.isAddress(address, phones: true) == (Self.triggerError("#trigger message sender \(quoted(address))") == nil), "message: \(address)")
+        }
+    }
+
     // ===================================
     // FIND
     // ===================================
@@ -274,7 +395,7 @@ struct PickerFormTests {
                         check(action, form.merging([FindKeys.row(index, "v"): choice]) { $1 })
                     }
                     if ["text", "date", "clock"].contains(entry.field.kind), !comparison.isPeriod, (comparison.values ?? 0) > 0 {
-                        let both = [FindKeys.row(index, "kind"): "variable", FindKeys.row(index, "v"): "CurrentDate", FindKeys.row(index, "kind2"): "variable", FindKeys.row(index, "v2"): "CurrentDate"]
+                        let both = [FindKeys.row(index, "kind"): "variable", FindKeys.row(index, "v.variable"): "CurrentDate", FindKeys.row(index, "kind2"): "variable", FindKeys.row(index, "v2.variable"): "CurrentDate"]
                         check(action, form.merging(both) { $1 })
                     }
                 }
@@ -331,6 +452,138 @@ struct PickerFormTests {
         rows[FindKeys.row(1, "v")] = "gym"
         rows[FindKeys.row(2, "field")] = "Is All Day"
         #expect(try line("findCalendarEvents", rows) == "findCalendarEvents() where \"Start Date\" inTheNext 7 days && (\"Title\" contains \"gym\" || \"Is All Day\" == true)")
+    }
+
+    // What's on screen and what's written have to be the same number.
+    @Test func limitsStayInRange() throws {
+        let find = try #require(Self.catalog.actions.first { $0.name == "findContacts" })
+        for (typed, shown, written) in [
+            ("", "", 5), ("0", "", 5), ("000", "", 5), ("1", "1", 1), ("007", "7", 7), ("9999", "9999", 9999),
+            ("10000", "9999", 9999), ("99999999999999999999999", "9999", 9999), ("abc", "", 5), ("-3", "3", 3), ("1,500", "1500", 1500), ("٣", "", 5),
+        ] {
+            let tidy = CatalogFind.tidyLimit(typed)
+            #expect(tidy == shown, "typed \(typed)")
+            #expect(find.call(with: [FindKeys.limited: "true", FindKeys.limit: tidy]).text == "findContacts(nil, nil, \(written))", "typed \(typed)")
+            // Even if the field never got to tidy it.
+            #expect(CatalogFind.limits.contains(try #require(find.find).limit(in: [FindKeys.limit: typed])))
+        }
+    }
+
+    // A hidden second value is kept for coming back to "is between", and never reaches the code while it's hidden.
+    @Test func hiddenValuesAreNeverWritten() throws {
+        var tried = 0
+        for action in Self.findActions {
+            let find = try #require(action.find)
+            let index = find.required == nil ? 0 : 1
+            for entry in find.entries where entry.field.kind != "bool" {
+                let words = entry.field.comparisons
+                guard let between = words.first(where: { $0.values == 2 && !$0.isPeriod }) else { continue }
+
+                var form = [FindKeys.count: String(index + 1), FindKeys.row(index, "field"): entry.title, FindKeys.row(index, "op"): between.word]
+                let isDate = entry.field.kind == "date"
+                form[FindKeys.row(index, "v")] = entry.field.kind == "clock" ? "1:11 AM" : isDate ? "2026-01-01" : "111"
+                form[FindKeys.row(index, "v2")] = entry.field.kind == "clock" ? "2:22 AM" : isDate ? "2026-02-22" : "222"
+                let second = try #require(form[FindKeys.row(index, "v2")])
+                let full = action.call(with: form).text
+                #expect(full.contains(second), "\(full)")
+
+                for other in words where (other.values ?? 0) < 2 && !other.isPeriod {
+                    form[FindKeys.row(index, "op")] = other.word
+                    let line = action.call(with: form).text
+                    #expect(!line.contains(second), "\(line)")
+                    #expect(Self.compileError("#include 'actions/\(action.category)'\n\(line)\n") == nil, "\(line)")
+                    form[FindKeys.row(index, "op")] = between.word
+                    #expect(action.call(with: form).text == full)
+                    tried += 1
+                }
+            }
+        }
+        #expect(tried > 10)
+        print("[forms] switched conditions \(tried) times")
+    }
+
+    // Date or Variable, back and forth, for every field that has the switch and for both values of "is between". Each side keeps its own value, and only the one on screen is written.
+    @Test func switchingToAVariableAndBackKeepsBoth() throws {
+        var tried = 0
+        for action in Self.findActions {
+            let find = try #require(action.find)
+            let index = find.required == nil ? 0 : 1
+            for entry in find.entries where ["text", "date", "clock"].contains(entry.field.kind) {
+                for comparison in entry.field.comparisons where !comparison.isPeriod && (comparison.values ?? 0) > 0 {
+                    let typed = ["date": "2026-02-03", "clock": "1:11 AM"][entry.field.kind] ?? "hello"
+                    for (part, kind) in [("v", "kind"), ("v2", "kind2")].prefix(comparison.values ?? 0) {
+                        // What the field's own binding does: write to wherever the row says the value is kept.
+                        var form = [FindKeys.count: String(index + 1), FindKeys.row(index, "field"): entry.title, FindKeys.row(index, "op"): comparison.word]
+                        func enter(_ text: String) throws {
+                            let row = try #require(find.row(index, in: form))
+                            form[FindKeys.row(index, row.place(of: part, kind: form[FindKeys.row(index, kind)] ?? ""))] = text
+                        }
+                        func line() -> String { action.call(with: form, takenNames: ["@birthday"]).text }
+
+                        try enter(typed)
+                        let before = line()
+                        #expect(before.contains("\"" + typed + "\""), "\(before)")
+
+                        form[FindKeys.row(index, kind)] = "variable"
+                        #expect(!line().contains(typed), "\(line())")
+                        #expect(find.blockReason(with: form) != nil, "an empty variable got through: \(line())")
+                        try enter("birthday")
+                        let variable = line()
+                        #expect(variable.contains(" @birthday") && !variable.contains(typed), "\(variable)")
+
+                        form[FindKeys.row(index, kind)] = ""
+                        #expect(line() == before)
+                        #expect(!line().contains("birthday"))
+                        form[FindKeys.row(index, kind)] = "variable"
+                        #expect(line() == variable)
+
+                        // Straight to a variable and back, with no date ever picked.
+                        form[FindKeys.row(index, part)] = nil
+                        form[FindKeys.row(index, kind)] = ""
+                        #expect(!line().contains("birthday"), "\(line())")
+                        tried += 1
+                    }
+                }
+            }
+        }
+        #expect(tried > 50)
+        print("[forms] switched to a variable and back \(tried) times")
+    }
+
+    // Anything the date picker can't read shows as today, so that's what the code gets.
+    @Test func datesWriteWhatThePickerShows() throws {
+        let reminders = try #require(Self.catalog.actions.first { $0.name == "findReminders" })
+        let field = try #require(reminders.find?.fields.first { $0.kind == "date" && $0.comparisons.contains { $0.values == 1 && !$0.isPeriod } })
+        let word = try #require(field.comparisons.first { $0.values == 1 && !$0.isPeriod }?.word)
+        for (stored, written) in [("2026-02-03", "2026-02-03"), ("2026-02-03 09:30", "2026-02-03 09:30"), ("", FindDates.today), ("@birthday", FindDates.today), ("soon", FindDates.today)] {
+            let form = [FindKeys.count: "1", FindKeys.row(0, "field"): field.name, FindKeys.row(0, "op"): word, FindKeys.row(0, "v"): stored]
+            #expect(reminders.call(with: form).text.hasSuffix("\"\(written)\""), "\(stored)")
+        }
+    }
+
+    // The choice a menu shows is the one that's written, touched or not.
+    @Test func menusWriteWhatTheyShow() throws {
+        var tried = 0
+        for action in Self.findActions {
+            let find = try #require(action.find)
+            let index = find.required == nil ? 0 : 1
+            for entry in find.entries {
+                guard let options = entry.field.choices ?? entry.field.suggestions, let first = options.first, let last = options.last else { continue }
+                // Never touched, picked, and something left over that isn't on the menu.
+                for (stored, shown) in [("", first), (last, last), ("not on the menu", first)] {
+                    let form = [FindKeys.count: String(index + 1), FindKeys.row(index, "field"): entry.title, FindKeys.row(index, "v"): stored]
+                    let row = try #require(find.row(index, in: form))
+                    #expect(row.choice(stored, kind: "") == shown)
+                    guard (row.comparison.values ?? 0) > 0 else { continue }
+                    let line = action.call(with: form).text
+                    #expect(line.contains("\"" + shown + "\""), "\(line)")
+                    #expect(Self.compileError("#include 'actions/\(action.category)'\n\(line)\n") == nil, "\(line)")
+                    tried += 1
+                }
+            }
+        }
+        #expect(tried > 10)
+        print("[forms] checked \(tried) menus")
     }
 
     @Test func blockedFindFiltersSayWhy() throws {

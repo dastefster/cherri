@@ -1,6 +1,6 @@
 // ===================================
 // Cherri Sweep Tests
-// v0.0.2 BUILD 2026-12-25 13:40
+// v0.0.5 BUILD 2027-01-01 01:47
 // Compiles every action many ways, imports each result back and compiles it again, and feeds the compiler broken code. Written for the 1.2.0 bug hunt, to catch crashes, freezes and imports that quietly change what an action does.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -10,8 +10,10 @@ package cherrilib
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"math/rand"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -256,6 +258,114 @@ func TestActionsWriteEveryArgument(t *testing.T) {
 	}
 }
 
+// A name that only starts like color(...), qty(...), true, false or nil used to be read as one of them.
+func TestNamesThatStartLikeAValue(t *testing.T) {
+	for _, name := range []string{"colors", "color", "colorful", "qtyList", "qty", "trueList", "falsePositives", "nilly", "true_one", "false2"} {
+		for _, use := range []string{"chooseFromList(%s)", "show(\"{%s}\")", "@copy = %s", "for item in %s {\n\tnothing()\n}"} {
+			var code = "const " + name + " = list(\"Red\", \"Green\")\n" + fmt.Sprintf(use, name) + "\n"
+			var plain = strings.ReplaceAll(code, name, "shades")
+			var got, want = sweepActions(t, mustCompile(t, code)), sweepActions(t, mustCompile(t, plain))
+			if strings.Join(got, "\n") != strings.ReplaceAll(strings.Join(want, "\n"), "shades", name) {
+				t.Errorf("%s compiled differently from the same code with another name:\n%s\n%s", code, got, want)
+			}
+		}
+	}
+
+	for source, expected := range map[string]string{
+		`makeQRCode("x", "High", color(1.0, 0.0, 0.0, 1.0))`: "WFQRForegroundColor",
+		`startTimer(qty(5, "min"))`:                          "<string>min</string>",
+		`setWifi(true)`:                                      "<true/>",
+		`setWifi(false)`:                                     "<false/>",
+		`alert("a", nil)`:                                    "WFAlertActionMessage",
+	} {
+		if data := string(mustCompile(t, source+"\n")); !strings.Contains(data, expected) {
+			t.Errorf("%s: expected %q in\n%s", source, expected, data)
+		}
+	}
+}
+
+// The same mistake with the words that start a statement.
+func TestFunctionsThatStartLikeAKeyword(t *testing.T) {
+	for _, name := range []string{"iffy", "ifAny", "menuPick", "itemize", "constant", "repeatIt", "forward"} {
+		var source = "function " + name + "(text a): text {\n\toutput(\"{@a}\")\n}\n" + name + "(\"x\")\nconst r = " + name + "(\"y\")\nshow(\"{r}\")\n"
+		if _, err := Compile(source, "S"); err != nil {
+			t.Errorf("%s: %.200s", name, err)
+		}
+	}
+	for _, source := range []string{
+		"const menuItems = list(\"a\")\n@copy = menuItems\nshow(\"{@copy}\")\n",
+		"@n = 3\nconst picked = if @n > 2 {\n\ttext(\"big\")\n} else {\n\ttext(\"small\")\n}\nshow(\"{picked}\")\n",
+		"menu \"Pick\" {\n\titem \"One\":\n\t\talert(\"1\")\n}\n",
+	} {
+		if _, err := Compile(source, "S"); err != nil {
+			t.Errorf("%s: %.200s", source, err)
+		}
+	}
+}
+
+// Loop Forever and Auto Size stayed on whatever the call said, so the numbers did nothing. Seen on a phone.
+func TestMakeGIFTurnsOffLoopForeverAndAutoSize(t *testing.T) {
+	for call, expected := range map[string][2]bool{
+		`makeGIF(@v)`:                         {true, true},
+		`makeGIF(@v, "0.3", 1)`:               {false, true},
+		`makeGIF(@v, "0.3", nil, "100")`:      {true, false},
+		`makeGIF(@v, nil, nil, nil, "100")`:   {true, false},
+		`makeGIF(@v, "0.3", 1, "100", "100")`: {false, false},
+		`makeGIF(@v, "0.3", nil, nil, nil)`:   {true, true},
+	} {
+		var source = "@v = \"hey\"\n" + call + "\n"
+		var data = mustCompile(t, source)
+		var imported, err = Decompile(data, "S")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, code := range []string{source, imported} {
+			var found = strings.Join(sweepActions(t, mustCompile(t, code)), "\n")
+			for i, key := range []string{"LoopEnabled", "AutoSize"} {
+				if want := fmt.Sprintf(`"WFMakeGIFAction%s":%v`, key, expected[i]); !strings.Contains(found, want) {
+					t.Errorf("%s: expected %s in\n%s", code, want, found)
+				}
+			}
+		}
+	}
+}
+
+// Shortcuts' own default is 0.2 seconds, as seen on a phone. Listed as 0.3, an import dropped a 0.3 that was really there and the GIF sped up.
+func TestMakeGIFKeepsItsDelay(t *testing.T) {
+	for _, delay := range []string{"0.2", "0.3", "1"} {
+		var imported, err = Decompile(mustCompile(t, "@v = \"hey\"\nmakeGIF(@v, \""+delay+"\")\n"), "S")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found = strings.Join(sweepActions(t, mustCompile(t, imported)), "\n")
+		if delay != "0.2" && !strings.Contains(found, `"WFMakeGIFActionDelayTime":"`+delay+`"`) {
+			t.Errorf("%s was lost:\n%s\n%s", delay, imported, found)
+		}
+	}
+}
+
+// Shortcuts doesn't save a count or size that's still at its default. The first case is from a real export, the second from its screenshot.
+func TestImportedGIFKeepsItsSwitches(t *testing.T) {
+	for _, item := range []struct{ source, missing, expected string }{
+		{`makeGIF(@v, "0.2", 7)`, `<key>WFMakeGIFActionLoopCount</key>\s*<integer>7</integer>`, `makeGIF(@v, "0.2", 1)`},
+		{`makeGIF(@v, "0.2", nil, "9", "9")`, `<key>WFMakeGIFActionManualSize(Width|Height)</key>\s*<string>9</string>`, `makeGIF(@v, "0.2", nil, "500", "500")`},
+		{`makeGIF(@v, "0.2", nil, "9", "1000")`, `<key>WFMakeGIFActionManualSizeWidth</key>\s*<string>9</string>`, `makeGIF(@v, "0.2", nil, "500", "1000")`},
+	} {
+		var data = mustCompile(t, "@v = \"hey\"\n"+item.source+"\n")
+		var saved = regexp.MustCompile(item.missing).ReplaceAll(data, nil)
+		if len(saved) == len(data) {
+			t.Fatalf("nothing was taken out of\n%s", data)
+		}
+		var imported, err = Decompile(saved, "S")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(imported, item.expected) {
+			t.Errorf("expected %s in\n%s", item.expected, imported)
+		}
+	}
+}
+
 func TestMistakesSayWhatIsWrong(t *testing.T) {
 	for source, expected := range map[string]string{
 		`emailAddress("me{@v}@example.com")`:           "can't sit inside other text",
@@ -272,6 +382,164 @@ func TestMistakesSayWhatIsWrong(t *testing.T) {
 		var _, err = Compile("@v = \"hey\"\n"+source+"\n", "S")
 		if err == nil || !strings.Contains(err.Error(), expected) {
 			t.Errorf("%s: expected %q, got %v", source, expected, err)
+		}
+	}
+}
+
+// ===================================
+// COMMENTS AND TEXT
+// ===================================
+
+// The messages of the alerts a program ends up with, in order, so a test can see that nothing was swallowed or changed.
+func alertMessages(t *testing.T, source string) []string {
+	t.Helper()
+	var messages = []string{}
+	for _, match := range regexp.MustCompile(`(?s)<key>WFAlertActionMessage</key>\s*<string>(.*?)</string>`).FindAllSubmatch(mustCompile(t, source), -1) {
+		messages = append(messages, html.UnescapeString(string(match[1])))
+	}
+	return messages
+}
+
+func TestCommentsOnlyHideThemselves(t *testing.T) {
+	var a, ab = []string{"A"}, []string{"A", "B"}
+	for _, item := range []struct {
+		source   string
+		messages []string
+	}{
+		{`/* c */ alert("A")`, a},
+		{`/* c */alert("A")`, a},
+		{`alert("A")/* c */`, a},
+		{`alert("A") /* c */`, a},
+		{`/* a *//* b */alert("A")`, a},
+		{`alert("A")/* c */alert("B")`, ab},
+		{"alert(\"A\") // c\nalert(\"B\")", ab},
+		{"/*c*/\nalert(\"A\")", a},
+		{"/**/alert(\"A\")", a},
+		{"alert(\"A\") /**/\nalert(\"B\")", ab},
+		{"/***/\nalert(\"A\")", a},
+		{"/* c\n   goes on */\nalert(\"A\")", a},
+		{"/*/\nalert(\"no\")\n*/\nalert(\"A\")", a},
+		{"/* c */\n@x = 1\nalert(\"A\")", a},
+		// Right above something that is read before the rest of the code.
+		{"/* c */\nfunction foo() {\n\talert(\"A\")\n}\nfoo()", a},
+		{"/*\nc\n*/\nfunction foo() {\n\talert(\"A\")\n}\nfoo()", a},
+		{"/* c */\ncopy x {\n\talert(\"A\")\n}\npaste x", a},
+		{"/* c */\naction 'a.b' bar(text a: 'K')\nbar(\"z\")\nalert(\"A\")", a},
+		{"/* c */\nenum e {\n\t'a',\n}\naction 'x.y' act(e k: 'K')\nact(\"a\")\nalert(\"A\")", a},
+		// Braces in comments and in text don't close a block.
+		{"function foo() {\n\t// it's }\n\talert(\"A\")\n}\nfoo()", a},
+		{"function foo() {\n\talert(\"A\") /* } */\n\talert(\"B\") // {\n}\nfoo()", ab},
+		{"function foo() {\n\talert(\"}\")\n}\nfoo()", []string{"}"}},
+		{"function foo() {\n\t@u = 'https://x.y/}' \n\talert(\"A\") }\nfoo()", a},
+		{"copy x {\n\talert(\"A\") // it's }\n}\npaste x", a},
+	} {
+		if got := alertMessages(t, item.source+"\n"); !slices.Equal(got, item.messages) {
+			t.Errorf("%q: expected %q, got %q", item.source, item.messages, got)
+		}
+	}
+}
+
+func TestTextIsNeverReadAsCode(t *testing.T) {
+	for source, expected := range map[string]string{
+		`alert("https://example.com")`:            "https://example.com",
+		`alert("this is not a // comment")`:       "this is not a // comment",
+		`alert("/* definitely not a comment */")`: "/* definitely not a comment */",
+		`alert('/* raw // text */')`:              "/* raw // text */",
+		`alert("hello \"world\"")`:                `hello "world"`,
+		`alert("hello \\\"world\\\"")`:            `hello \"world\"`,
+		`alert("ends in a slash \\")`:             `ends in a slash \`,
+		`alert("quote \" // still text")`:         `quote " // still text`,
+		`alert("function foo() {")`:               "function foo() {",
+		`alert("#include 'nope'")`:                "#include 'nope'",
+	} {
+		if got := alertMessages(t, source+"\nalert(\"after\")\n"); !slices.Equal(got, []string{expected, "after"}) {
+			t.Errorf("%s: got %q", source, got)
+		}
+	}
+}
+
+func TestDirectivesCanHaveComments(t *testing.T) {
+	var plain = string(mustCompile(t, "#define color red\n#define glyph apple\n#trigger wifi joined \"a // b\"\nalert(\"A\")\n"))
+	var icon = regexp.MustCompile(`(?s)<key>WFWorkflowIcon</key>\s*<dict>.*?</dict>`)
+	for _, source := range []string{
+		"#define color red // or blue\n#define glyph apple // c\n#trigger wifi joined \"a // b\" // c\nalert(\"A\")\n",
+		"#define color red /* or blue */\n#define glyph apple/* c */\n#trigger wifi joined \"a // b\" /* c */\nalert(\"A\")\n",
+		"#define color red /*\nor blue\n*/\n#define glyph apple /* c\n*/\n#trigger wifi joined \"a // b\" /*\nc */\nalert(\"A\")\n",
+		"#define color red /* c\n*/ #trigger nope\n#define glyph apple\n#trigger wifi joined \"a // b\"\nalert(\"A\")\n",
+	} {
+		var compiled, err = Compile(source, "S")
+		if strings.Contains(source, "nope") {
+			// Something after a closed comment is a statement of its own, and a directive has to start its line.
+			if err == nil {
+				t.Errorf("%q should be refused", source)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", source, err)
+			continue
+		}
+		if icon.FindString(string(compiled)) != icon.FindString(plain) || !strings.Contains(string(compiled), "a // b") || !slices.Equal(alertMessages(t, source), []string{"A"}) {
+			t.Errorf("%q compiles to something else than the same code without comments", source)
+		}
+	}
+	mustCompile(t, "#trigger nfc // c\nalert(\"A\")\n")
+	mustCompile(t, "#define inputs text, url // a, b\nalert(\"A\")\n")
+}
+
+// A name is free text, and none of it may be read as code, by the parser or by the passes that look for functions and copies first.
+func TestNamesAreFreeText(t *testing.T) {
+	for _, name := range []string{"Date/Time", "AC/DC // live", "../x", "/", "a /* b", "Stefan's Thing", "It's Stefan's", "Say \"hi", "copy x {", "function foo() {"} {
+		for _, code := range []string{
+			"alert(\"A\")",
+			"function foo() {\n\talert(\"A\")\n}\nfoo()",
+			"copy x {\n\talert(\"A\")\n}\npaste x",
+			"action 'a.b' bar(text a: 'K')\nbar(\"z\")\nalert(\"A\")",
+		} {
+			var compiled, err = Compile("#define name "+name+"\n"+code+"\n", "S")
+			if err != nil || !strings.Contains(string(compiled), "WFAlertActionMessage") {
+				t.Errorf("%q with %q: %v", name, code, err)
+			}
+		}
+	}
+}
+
+// The app compiles the same code again and again without restarting, so nothing it defines may still be there the next time.
+func TestCompilingTwiceWorks(t *testing.T) {
+	for _, source := range []string{
+		"action 'a.b' twice(text a: 'K')\ntwice(\"z\")\n",
+		"enum twiceEnum {\n\t'a',\n}\naction 'x.y' twiceAct(twiceEnum k: 'K')\ntwiceAct(\"a\")\n",
+		"function twiceFn() {\n\talert(\"A\")\n}\ntwiceFn()\n",
+		"copy x {\n\talert(\"A\")\n}\npaste x\n",
+	} {
+		for round := 1; round <= 3; round++ {
+			if _, err := Compile(source, "S"); err != nil {
+				t.Errorf("round %d of %q: %v", round, source, err)
+			}
+		}
+	}
+	if _, err := Compile("twice(\"z\")\n", "S"); err == nil {
+		t.Error("an action from an earlier program still works")
+	}
+}
+
+func TestUnclosedCommentsAreMistakes(t *testing.T) {
+	for source, position := range map[string]string{
+		"alert(\"A\")\n/* never closed\nalert(\"B\")\n":     "(2:",
+		"/* never closed\nalert(\"B\")\n":                   "(1:",
+		"#define color red /* never closed\nalert(\"B\")\n": "(1:",
+	} {
+		var _, err = Compile(source, "S")
+		if err == nil || !strings.Contains(err.Error(), "never closed") || !strings.Contains(err.Error(), position) {
+			t.Errorf("%q: got %v", source, err)
+		}
+	}
+}
+
+func TestNothingToRunStillCompiles(t *testing.T) {
+	for _, source := range []string{"", "   ", "\n\n", "/* c */", "// c", "#define color red", "#trigger nfc", "/* c */\n#trigger nfc"} {
+		if got := alertMessages(t, source); len(got) != 0 {
+			t.Errorf("%q: got %q", source, got)
 		}
 	}
 }

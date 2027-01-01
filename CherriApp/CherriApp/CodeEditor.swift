@@ -1,6 +1,6 @@
 // ===================================
 // Code Editor
-// v0.0.19 BUILD 2026-12-25 09:40
+// v0.0.22 BUILD 2027-01-01 04:52
 // Cursor-aware text editor (a UIKit text view inside SwiftUI) so actions and values land where the cursor is, not at the end. A quick swipe down on the editor dismisses the keyboard. Undo and redo buttons ride above the keyboard and shaking the phone asks to undo, like everywhere else in iOS. The editor keeps its own undo history: a line, a paste or a picker insert is one step.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -520,6 +520,8 @@ final class UndoRedoBar: UIToolbar {
     private let history: EditHistory
     private let undoItem: UIBarButtonItem
     private let redoItem: UIBarButtonItem
+    private let positionLabel = UILabel()
+    private var style: EditorStyle?
 
     init(textView: UITextView, history: EditHistory) {
         self.textView = textView
@@ -531,6 +533,7 @@ final class UndoRedoBar: UIToolbar {
         autoresizingMask = .flexibleWidth
         undoItem.accessibilityLabel = "Undo"
         redoItem.accessibilityLabel = "Redo"
+        positionLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         items = [undoItem, redoItem, UIBarButtonItem.flexibleSpace()]
 
         undoItem.primaryAction = UIAction { [weak self] _ in self?.undo() }
@@ -557,13 +560,119 @@ final class UndoRedoBar: UIToolbar {
         redoItem.isEnabled = history.canRedo
     }
 
-    func restyle(_ theme: EditorTheme) {
+    // ===================================
+    // TAB, FIND AND FORMAT
+    // ===================================
+
+    // The phone's keyboard has no Tab key, so without this one the Tab settings would only matter with a hardware keyboard. Holding it moves the line back out.
+    private func tabKey() -> UIBarButtonItem {
+        let tab = UIBarButtonItem(
+            image: UIImage(systemName: "arrow.right.to.line"),
+            primaryAction: UIAction { [weak self] _ in self?.press("\t") },
+            menu: UIMenu(children: [
+                UIAction(title: "Indent", image: UIImage(systemName: "increase.indent")) { [weak self] _ in self?.shift(outward: false) },
+                UIAction(title: "Outdent", image: UIImage(systemName: "decrease.indent")) { [weak self] _ in self?.shift(outward: true) },
+            ])
+        )
+        tab.accessibilityLabel = "Tab"
+        return tab
+    }
+
+    // Free for everyone.
+    private func tools() -> [UIBarButtonItem] {
+        let find = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), primaryAction: UIAction { [weak self] _ in
+            let interaction = self?.textView?.interactions.compactMap { $0 as? UIFindInteraction }.first
+            interaction?.presentFindNavigator(showingReplace: false)
+        })
+        find.accessibilityLabel = "Find"
+
+        let format = UIBarButtonItem(image: UIImage(systemName: "wand.and.sparkles"), primaryAction: UIAction { [weak self] _ in self?.format() })
+        format.accessibilityLabel = "Format Code"
+
+        return [find, format]
+    }
+
+    private func press(_ key: String) {
+        guard let textView, let options = style?.options else { return }
+
+        let range = textView.selectedRange
+        if let edit = TypingRules.edit(in: textView.text, range: range, typing: key, options: options) {
+            history.replaceBlock(edit.range, with: edit.text, keeping: edit.selection, in: textView)
+        } else {
+            history.replaceBlock(range, with: key, in: textView)
+        }
+        refresh()
+    }
+
+    private func shift(outward: Bool) {
+        guard let textView, let options = style?.options,
+              let edit = TypingRules.shifting(in: textView.text, range: textView.selectedRange, options: options, outward: outward) else { return }
+
+        history.replaceBlock(edit.range, with: edit.text, keeping: edit.selection, in: textView)
+        refresh()
+    }
+
+    // The cursor stays on its line, since formatting never adds or moves code from one line to another.
+    private func format() {
+        guard let textView = textView as? FramedTextView, let options = style?.options else { return }
+
+        let code = textView.text ?? ""
+        let tidy = CherriFormatter.format(code, options: options)
+        guard tidy != code else {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            return
+        }
+
+        let location = min(textView.selectedRange.location, (code as NSString).length)
+        let filled = (code as NSString).substring(to: location).components(separatedBy: "\n").dropLast().filter { !$0.allSatisfy(\.isWhitespace) }.count
+        history.replaceBlock(NSRange(location: 0, length: (code as NSString).length), with: tidy, keeping: NSRange(location: Self.start(ofFilledLine: filled, in: tidy), length: 0), in: textView)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        refresh()
+    }
+
+    // Blank lines can go away, so the line is found by counting the ones with something on them.
+    private static func start(ofFilledLine wanted: Int, in text: String) -> Int {
+        var (location, seen) = (0, 0)
+        for line in text.components(separatedBy: "\n") {
+            if !line.allSatisfy(\.isWhitespace) {
+                if seen == wanted { return location + line.prefix { $0 == " " || $0 == "\t" }.utf16.count }
+                seen += 1
+            }
+            location += line.utf16.count + 1
+        }
+        return (text as NSString).length
+    }
+
+    func refreshPosition() {
+        guard style?.options.showsCursorPosition == true, let textView = textView as? FramedTextView else { return }
+
+        let (line, column) = textView.cursorPosition
+        positionLabel.text = "Ln \(line), Col \(column)"
+        positionLabel.accessibilityLabel = "Line \(line), column \(column)"
+        positionLabel.sizeToFit()
+    }
+
+    func restyle(_ style: EditorStyle) {
+        let theme = style.theme
         let appearance = UIToolbarAppearance()
         appearance.configureWithOpaqueBackground()
         appearance.backgroundColor = theme.background
         standardAppearance = appearance
         compactAppearance = appearance
         tintColor = theme.text
+        // It sits on the bar's glass, which follows the phone's appearance and not the theme's.
+        positionLabel.textColor = .label
+
+        self.style = style
+        var shown = [undoItem, redoItem]
+        if style.showsTabKey { shown.append(tabKey()) }
+        shown += tools()
+        shown.append(.flexibleSpace())
+        if style.options.showsCursorPosition {
+            refreshPosition()
+            shown.append(UIBarButtonItem(customView: positionLabel))
+        }
+        items = shown
     }
 }
 
@@ -590,8 +699,7 @@ struct CodeEditor: UIViewRepresentable {
         // The font size now comes from Settings, so Dynamic Type scaling is off.
         textView.adjustsFontForContentSizeCategory = false
         textView.layer.cornerRadius = 10
-        textView.textContainerInset = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
-        textView.alwaysBounceVertical = true
+        textView.addInteraction(UIFindInteraction(sessionDelegate: context.coordinator))
         textView.keyboardDismissMode = .interactive
 
         // .interactive only dismisses once the finger reaches the keyboard, which is far below a short editor, so a plain swipe down did nothing.
@@ -649,7 +757,7 @@ struct CodeEditor: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate, UIFindInteractionDelegate {
         var text: Binding<String>
         var style: EditorStyle
         var appliedStyleKey = ""
@@ -684,7 +792,16 @@ struct CodeEditor: UIViewRepresentable {
 
         func restyle(_ textView: UITextView) {
             CherriHighlighter.style(textView, with: style)
-            (textView.inputAccessoryView as? UndoRedoBar)?.restyle(style.theme)
+            (textView.inputAccessoryView as? UndoRedoBar)?.restyle(style)
+
+            let correction: UITextAutocorrectionType = style.options.autocorrects ? .yes : .no
+            let capitals: UITextAutocapitalizationType = style.options.autocapitalizes ? .sentences : .none
+            if textView.autocorrectionType != correction || textView.autocapitalizationType != capitals {
+                textView.autocorrectionType = correction
+                textView.autocapitalizationType = capitals
+                // The keyboard only looks at these when it comes up.
+                if textView.isFirstResponder { textView.reloadInputViews() }
+            }
             appliedStyleKey = style.key
         }
 
@@ -709,6 +826,13 @@ struct CodeEditor: UIViewRepresentable {
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
+            // While an accent or another script is still being composed, the keyboard is in charge.
+            if textView.markedTextRange == nil,
+               let edit = TypingRules.edit(in: textView.text, range: range, typing: replacement, options: style.options) {
+                history.replaceBlock(edit.range, with: edit.text, keeping: edit.selection, in: textView)
+                return false
+            }
+
             history.willChange(range: range, replacement: replacement, in: textView)
             return true
         }
@@ -718,9 +842,27 @@ struct CodeEditor: UIViewRepresentable {
             text.wrappedValue = textView.text
 
             CherriHighlighter.apply(to: textView.textStorage, style: style)
-            textView.typingAttributes = [.font: style.font, .foregroundColor: style.theme.text]
+            textView.typingAttributes = style.attributes
 
             (textView.inputAccessoryView as? UndoRedoBar)?.refresh()
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            (textView as? FramedTextView)?.cursorMoved()
+            (textView.inputAccessoryView as? UndoRedoBar)?.refreshPosition()
+        }
+
+        // ===================================
+        // SEARCH
+        // ===================================
+
+        func findInteraction(_ interaction: UIFindInteraction, sessionFor view: UIView) -> UIFindSession? {
+            guard let textView = view as? FramedTextView else { return nil }
+            return CodeFindSession(textView: textView, interaction: interaction, history: history) { [weak self] in self?.style.options ?? EditorOptions() }
+        }
+
+        func findInteraction(_ interaction: UIFindInteraction, didEnd session: UIFindSession) {
+            (session as? CodeFindSession)?.finish()
         }
     }
 }

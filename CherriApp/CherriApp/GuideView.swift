@@ -1,6 +1,6 @@
 // ===================================
 // In-App Guide
-// v0.0.20 BUILD 2026-12-25 17:49
+// v0.0.22 BUILD 2027-01-01 00:34
 // Basic documentation sheet: getting started, Cherri syntax basics, the Actions picker, Compile vs Export, Find actions, automations, troubleshooting, and credits. The AI slideshow opens from the top. Content lives in the guideSections array so it can be edited without touching layout code.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -101,7 +101,7 @@ let guideSections: [GuideSection] = [
         .tip("Type the names of calendars, lists, albums and groups the way they show in their app. Note tags have to match exactly, capital letters included. A notes folder other than Notes has to be picked once in Shortcuts."),
     ]),
     GuideSection(id: "automations", title: "Automations", symbol: "bolt.circle", blocks: [
-        .text("An **automation** starts a shortcut by itself, like when your phone connects to CarPlay. Tap **Actions**, then **Automations**, and pick a trigger. The app writes a `#trigger` line at the top of your code. You can also type one."),
+        .text("An **automation** starts a shortcut by itself, like when your phone connects to CarPlay. Tap **Actions**, then **Automations**, and pick a trigger. The app writes a `#trigger` line at the top of your code. You can also type one. Shortcuts can only run triggers on **iOS 27 or later**."),
         .code("#trigger time 7:30 AM every week on mon, wed, fri\n#trigger battery 20 fallsBelow\n#trigger message contains \"running late\"\n#trigger focus \"Driving\" enable\n\nalert(\"Hello\")"),
         .text("You can add as many triggers as you like. The shortcut runs when **any** of them happens. It needs at least one action under them."),
         .text("**What can start a shortcut:** a time, sunrise or sunset, an alarm, your Sleep schedule, arriving or leaving, an email, a message, Airplane Mode, Wi-Fi, Bluetooth, an NFC tag, CarPlay, a keyboard, an app, a tap to pay, a screenshot, a notification, the battery level, a charger, Low Power Mode, a sound, and a Focus."),
@@ -239,7 +239,7 @@ struct GuideBlockView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .accentButton()
         case .tip(let string):
             Label(string, systemImage: "lightbulb")
                 .font(.footnote)

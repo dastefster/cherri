@@ -1,6 +1,6 @@
 // ===================================
 // Share to Cherri Shortcuts
-// v0.0.3 BUILD 2026-11-11 16:45
+// v0.0.4 BUILD 2027-01-01 00:34
 // Share extension: takes a Shortcuts iCloud link from the share sheet, hands it to Cherri Shortcuts through a shared App Group, and opens the app to import it.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -57,12 +57,14 @@ private final class ShareModel: ObservableObject {
 private struct ShareStatusView: View {
     @ObservedObject var model: ShareModel
 
-    // The extension has no asset catalog of its own, so the app's accent color doesn't reach it and it fell back to iOS blue. Same purple as the app: Brandon's #8E3B8F in light mode, #A24CA3 in dark.
-    private let brandPurple = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0xA2 / 255, green: 0x4C / 255, blue: 0xA3 / 255, alpha: 1)
-            : UIColor(red: 0x8E / 255, green: 0x3B / 255, blue: 0x8F / 255, alpha: 1)
+    // The app leaves its button color in the shared App Group (AccentSettings.shareWithExtension), because the extension can't read the app's own settings. Until the app has run once, it's the same purple as the app.
+    private let accent = Color(UIColor { traits in
+        let isDark = traits.userInterfaceStyle == .dark
+        let saved = UserDefaults(suiteName: Handoff.groupID)?.object(forKey: isDark ? "accentButtonDark" : "accentButtonLight") as? Int
+        let hex = saved ?? (isDark ? 0xA24CA3 : 0x8E3B8F)
+        return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     })
+    private let accentLabel: Color = UserDefaults(suiteName: Handoff.groupID)?.bool(forKey: "accentBlackLabel") == true ? .black : .white
 
     var body: some View {
         VStack(spacing: 16) {
@@ -83,6 +85,7 @@ private struct ShareStatusView: View {
             if model.phase == .openByHand {
                 Button("Open Cherri Shortcuts") { model.onOpenApp() }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(accentLabel)
             }
             if model.phase != .working && model.phase != .opening {
                 Button("Done") { model.onDone() }
@@ -92,7 +95,7 @@ private struct ShareStatusView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
-        .tint(brandPurple)
+        .tint(accent)
     }
 
     private var icon: String {
@@ -105,7 +108,7 @@ private struct ShareStatusView: View {
 
     private var tint: Color {
         switch model.phase {
-        case .working, .opening: return brandPurple
+        case .working, .opening: return accent
         case .openByHand: return .green
         case .notAShortcutLink, .failed: return .orange
         }

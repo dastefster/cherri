@@ -1,65 +1,11 @@
 // ===================================
 // Cherri Syntax Highlighter
-// v0.0.10 BUILD 2026-12-25 02:37
+// v0.0.12 BUILD 2027-01-01 03:49
 // Colors comments, strings, numbers, operators, type names, keywords, #directives, @variables, declared names (const, loop and function parameters) and action calls in a text view using the current theme. Regex passes only, so it stays instant on normal-sized shortcuts.
 // dev by @dastefster 🍒🔨
 // ===================================
 
 import UIKit
-
-// ===================================
-// FRAMED TEXT VIEW
-// ===================================
-
-// A text view whose frame follows the light or dark appearance by itself. A layer's border color is a plain CGColor that never re-resolves,
-// and the editor only restyles when the theme, font or size changes, so flipping appearance with the same theme would leave a stale frame.
-final class FramedTextView: UITextView {
-    // The code editor keeps its own undo history (EditHistory), so the system's undo, which merges typing by rules we can't set, stays off.
-    // The read-only theme preview never edits, so nothing is lost there.
-    override var undoManager: UndoManager? { nil }
-
-    // With no undo manager the system's shake-to-undo has nothing to act on, so the editor hooks the shake itself.
-    var onShake: (() -> Void)?
-
-    override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
-        // The Settings > Accessibility > Touch > Shake to Undo switch has to keep working, since the system only honored it for its own prompt.
-        if motion == .motionShake, UIAccessibility.isShakeToUndoEnabled, let onShake {
-            onShake()
-        } else {
-            super.motionEnded(motion, with: event)
-        }
-    }
-
-    var frameColor: UIColor? {
-        didSet { updateFrame() }
-    }
-
-    // The Appearance preview shows the Default theme without its frame: the card already stands out on that gray screen.
-    var hidesFrame = false {
-        didSet { updateFrame() }
-    }
-
-    private func updateFrame() {
-        let resolved = hidesFrame ? nil : frameColor?.resolvedColor(with: traitCollection)
-        let visible = (resolved?.cgColor.alpha ?? 0) > 0
-        layer.borderWidth = visible ? 2 : 0
-        layer.borderColor = visible ? resolved?.cgColor : nil
-    }
-
-    private var watchesAppearance = false
-
-    // Registered once the view has a window, because the trait registration API replaces traitCollectionDidChange and the frame also needs one refresh once the real traits are known.
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        updateFrame()
-
-        guard !watchesAppearance else { return }
-        watchesAppearance = true
-        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self]) { (view: FramedTextView, _) in
-            view.updateFrame()
-        }
-    }
-}
 
 // ===================================
 // HIGHLIGHTER
@@ -76,7 +22,7 @@ enum CherriHighlighter {
         let pattern = [
             #"(//[^\n]*|/\*[\s\S]*?(?:\*/|\z))"#,                                                                 // 1 comment
             #"("(?:\\.|[^"\\\n])*"?|'[^']*'?)"#,                                                                       // 2 string (raw strings may span lines)
-            #"(#[A-Za-z]+)"#,                                                                                       // 3 directive
+            #"(#[A-Za-z]+)(?:(?<=\A#define|\n#define) name [^\n]*)?"#,                                                // 3 directive, taking the name after it along, because a name is free text: the apostrophe in "Stefan's Thing" would start a raw string
             #"(@[A-Za-z_][A-Za-z0-9_]*)"#,                                                                          // 4 variable
             #"(\b\d+(?:\.\d+)?\b)"#,                                                                                // 5 number
             #"(\b(?:if|else|repeat|for|in|function|const|enum|action|true|false|nil|contains|beginsWith|endsWith|where|isToday|inTheLast|inTheNext)\b)"#, // 6 keyword
@@ -119,11 +65,12 @@ enum CherriHighlighter {
         textView.backgroundColor = style.theme.background
         textView.tintColor = style.theme.caret
         (textView as? FramedTextView)?.frameColor = style.theme.border
+        (textView as? FramedTextView)?.adopt(style)
         textView.font = style.font
         textView.textColor = style.theme.text
 
         apply(to: textView.textStorage, style: style)
-        textView.typingAttributes = [.font: style.font, .foregroundColor: style.theme.text]
+        textView.typingAttributes = style.attributes
     }
 
     // Recolors the text only. Safe to call on every keystroke: attribute changes do not move the cursor.
@@ -134,7 +81,7 @@ enum CherriHighlighter {
         let full = NSRange(location: 0, length: storage.length)
 
         storage.beginEditing()
-        storage.setAttributes([.font: style.font, .foregroundColor: theme.text], range: full)
+        storage.setAttributes(style.attributes, range: full)
 
         // Pass 1: the script's own names. Painted first so comments, strings and keywords can paint over them below.
         var names = Set<String>()
@@ -177,6 +124,11 @@ enum CherriHighlighter {
                     storage.addAttribute(.foregroundColor, value: color, range: range)
                     if index == 5 {
                         storage.addAttribute(.font, value: bold, range: range)
+                    }
+                    // A name can hold a word the script also uses for a variable, and it isn't one there.
+                    if index == 2 && match.range.length > range.length {
+                        let name = NSRange(location: NSMaxRange(range), length: match.range.length - range.length)
+                        storage.addAttribute(.foregroundColor, value: theme.text, range: name)
                     }
                     if index == 1 && nsText.character(at: range.location) == 0x27 {
                         rawStrings.append(range)

@@ -1,6 +1,6 @@
 // ===================================
 // Find Filter
-// v0.0.2 BUILD 2026-12-25 13:10
+// v0.0.4 BUILD 2027-01-01 02:18
 // Turns what the Find form collected into one Cherri line: the find or filter call with its sort and limit, then the 'where' clause with one comparison per row. Also says in plain words why a filter can't be added yet.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -23,8 +23,8 @@ nonisolated enum FindKeys {
 
     static func row(_ index: Int, _ part: String) -> String { "find.\(index).\(part)" }
 
-    // field and op are menu choices, kind says how the value is written (typed text, or "variable"), and the second value is only for "is between".
-    static let parts = ["field", "op", "v", "kind", "v2", "kind2", "unit"]
+    // field and op are menu choices, kind says how the value is written (typed text, or "variable"), and the second value is only for "is between". A variable is kept apart from the typed value, because a date picker can't show one: sharing a place, @birthday stayed in the code while the picker said today.
+    static let parts = ["field", "op", "v", "v.variable", "kind", "v2", "v2.variable", "kind2", "unit"]
 }
 
 // ===================================
@@ -90,8 +90,18 @@ nonisolated extension CatalogFind {
         (entered[FindKeys.input] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static let limits = 1...9999
+
     func limit(in entered: [String: String]) -> Int {
-        max(1, Int(entered[FindKeys.limit] ?? "") ?? 5)
+        let typed = Int(entered[FindKeys.limit] ?? "") ?? 5
+        return min(max(typed, Self.limits.lowerBound), Self.limits.upperBound)
+    }
+
+    // What the limit field may show. It has to be what gets written, so a 0 or a letter never stays on screen and a number past the end becomes the last one.
+    static func tidyLimit(_ typed: String) -> String {
+        let digits = String(typed.filter { ("0"..."9").contains($0) }.drop { $0 == "0" })
+        guard !digits.isEmpty else { return "" }
+        return String(min(Int(digits) ?? limits.upperBound, limits.upperBound))
     }
 
     func order(in entered: [String: String]) -> String? {
@@ -101,6 +111,12 @@ nonisolated extension CatalogFind {
 }
 
 nonisolated extension FindRow {
+    // The menu choice a row is on. A menu that was never touched shows its first one. The menu and the code both ask here, so they can't say different things. Nil means the name is typed instead.
+    func choice(_ picked: String, kind: String) -> String? {
+        guard kind != "other", let options = field.choices ?? field.suggestions else { return nil }
+        return options.contains(picked) ? picked : options.first
+    }
+
     func unit(_ picked: String?) -> String? {
         guard let units = comparison.units, !units.isEmpty else { return nil }
         if let picked, units.contains(picked) { return picked }
@@ -166,8 +182,9 @@ nonisolated extension CatalogFind {
         }
 
         var parts = [start]
-        for (value, kind) in [("v", "kind"), ("v2", "kind2")].prefix(row.comparison.values ?? 0) {
-            parts.append(self.value(row, entered[FindKeys.row(index, value)] ?? "", kind: entered[FindKeys.row(index, kind)] ?? "", takenNames, &placeholders))
+        for (part, kindPart) in [("v", "kind"), ("v2", "kind2")].prefix(row.comparison.values ?? 0) {
+            let kind = entered[FindKeys.row(index, kindPart)] ?? ""
+            parts.append(value(row, entered[FindKeys.row(index, row.place(of: part, kind: kind))] ?? "", kind: kind, takenNames, &placeholders))
         }
         if let unit = row.unit(entered[FindKeys.row(index, "unit")]) { parts.append(unit) }
 
@@ -190,13 +207,12 @@ nonisolated extension CatalogFind {
             placeholders += 1
             return "30"
         case "date":
-            return Self.quote(trimmed.isEmpty ? FindDates.today : trimmed)
+            // Through the same reading as the picker, so the code has the date that's on screen.
+            return Self.quote(FindDates.text(from: FindDates.date(from: trimmed)))
         case "clock":
             return Self.quote(trimmed.isEmpty ? FindDates.noon : trimmed)
         case "choice", "link", "sender":
-            // A menu that was never touched shows its first choice, so that's what it writes.
-            let first = kind == "other" ? nil : (row.field.choices ?? row.field.suggestions)?.first
-            return Self.quote(trimmed.isEmpty ? first ?? "" : trimmed)
+            return Self.quote(row.choice(trimmed, kind: kind) ?? trimmed)
         default:
             if trimmed.isEmpty { placeholders += 1 }
             return Self.quote(typed)
@@ -218,9 +234,9 @@ nonisolated extension CatalogFind {
     private func blockReason(_ row: FindRow, _ index: Int, _ entered: [String: String]) -> String? {
         guard row.field.kind != "bool", !row.comparison.isPeriod else { return nil }
 
-        for (value, kind) in [("v", "kind"), ("v2", "kind2")].prefix(row.comparison.values ?? 0) {
-            let typed = (entered[FindKeys.row(index, value)] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let kind = entered[FindKeys.row(index, kind)] ?? ""
+        for (part, kindPart) in [("v", "kind"), ("v2", "kind2")].prefix(row.comparison.values ?? 0) {
+            let kind = entered[FindKeys.row(index, kindPart)] ?? ""
+            let typed = (entered[FindKeys.row(index, row.place(of: part, kind: kind))] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
             if kind == "variable", row.takesVariable {
                 if typed.isEmpty { return "Pick a variable for \(row.field.name), or switch it back." }
@@ -229,8 +245,8 @@ nonisolated extension CatalogFind {
 
             switch row.field.kind {
             case "choice", "link":
-                let hasFirst = kind != "other" && (row.field.choices ?? row.field.suggestions) != nil
-                if typed.isEmpty, !hasFirst { return "Type a name for \(row.field.name)." }
+                let isOnMenu = row.choice(typed, kind: kind) != nil
+                if typed.isEmpty, !isOnMenu { return "Type a name for \(row.field.name)." }
                 // The compiler reads braces as a variable, which these fields can't take.
                 if typed.contains("{") { return "\(row.field.name) can't have { in it." }
                 if row.field.name == "Tags", typed.contains(where: \.isWhitespace) { return "A tag can't have spaces in it." }
@@ -273,6 +289,11 @@ nonisolated extension FindRow {
     // Shortcuts takes a variable for text and dates. Its menus, numbers and names have to be typed.
     var takesVariable: Bool {
         !comparison.isPeriod && ["text", "date", "clock"].contains(field.kind)
+    }
+
+    // Where a value is kept: the variable's own place when that's what the row is switched to.
+    func place(of part: String, kind: String) -> String {
+        kind == "variable" && takesVariable ? part + ".variable" : part
     }
 }
 

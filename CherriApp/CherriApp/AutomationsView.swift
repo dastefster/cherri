@@ -1,6 +1,6 @@
 // ===================================
 // Automations
-// v0.0.4 BUILD 2026-12-25 13:58
+// v0.0.5 BUILD 2026-12-31 23:44
 // The action picker's Automations screen: every trigger under the same headings Shortcuts uses, each with its icon. Tapping one opens a form with its menus and a live preview of the #trigger line it adds to the top of the code.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -63,6 +63,15 @@ struct AutomationsView: View {
 
     var body: some View {
         List {
+            // Only the people it affects see this. The Guide says it for everyone.
+            if #unavailable(iOS 27.0) {
+                Section {
+                    Label("Automations written in code need iOS 27 or later. You can add one here, but it won't run on this iPhone yet.", systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                        .foregroundStyle(.orange)
+                }
+            }
+
             ForEach(categories, id: \.self) { category in
                 Section {
                     ForEach(triggers.filter { $0.category == category }) { trigger in

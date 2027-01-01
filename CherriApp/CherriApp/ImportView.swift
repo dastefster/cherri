@@ -1,6 +1,6 @@
 // ===================================
 // Import View
-// v0.0.11 BUILD 2026-12-17 10:48
+// v0.0.13 BUILD 2027-01-01 05:28
 // The Import sheet, and the one home for the whole import: paste a Shortcuts iCloud link (with Apple's no-prompt Paste button) or arrive here from the Share extension with the link already filled in, download the shortcut (or pick one of the last 10 from Recent, which opens without downloading), then choose what to do with it (import it as code, or copy actions). Errors, with the contact-support button, stay in this sheet. It only closes once a choice is made.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -13,6 +13,7 @@ import UIKit
 // ===================================
 
 struct ImportView: View {
+    @Environment(\.accent) private var accent
     // A link the Share extension handed over. When set, the sheet fills it in and downloads it as soon as it opens.
     var initialLink: String? = nil
     // The person chose to import as code; the screen behind this sheet loads it into the editor.
@@ -106,7 +107,7 @@ struct ImportView: View {
             }
             .buttonBorderShape(.capsule)
             // Never gray: the clipboard check can fail (iOS sometimes says the pasteboard is unavailable) while the button itself still works.
-            .tint(.accentColor)
+            .tint(accent.fill)
 
             if clipboardMayHaveLink {
                 Label("There's a link on your clipboard. Tap Paste to use it.", systemImage: "doc.on.clipboard")
@@ -151,7 +152,7 @@ struct ImportView: View {
                     Button { openRecent(entry) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(entry.name)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.primary)
                             Text(entry.savedAt.formatted(.relative(presentation: .named, unitsStyle: .wide)))
                                 .font(.caption)
                                 .foregroundStyle(Color.helperText)

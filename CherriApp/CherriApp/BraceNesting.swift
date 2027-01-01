@@ -1,6 +1,6 @@
 // ===================================
 // Brace Nesting
-// v0.0.1 BUILD 2026-11-29 16:58
+// v0.0.2 BUILD 2027-01-01 02:48
 // Counts open braces and brackets line by line while skipping strings and comments, so code that only looks like a block (like {@name} inside a string) is not counted. Shared by Copy as Actions and by the loop scoping in the action forms.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -18,6 +18,9 @@ nonisolated struct Nesting {
     var dipped = false
 
     mutating func feed(_ line: String) {
+        // A name is free text, so a brace or a /* in it means nothing.
+        if !inBlockComment, line.hasPrefix("#define name ") { return }
+
         let chars = Array(line)
         var index = 0
         var quote: Character?

@@ -1,6 +1,6 @@
 // ===================================
 // Action Picker
-// v0.0.27 BUILD 2026-12-25 13:58
+// v0.0.28 BUILD 2027-01-01 00:34
 // Searchable list of every Cherri action. Tapping one opens its fill-in form (or inserts it straight away if it has no parameters), swiping left quick-adds starter code, swiping right stars it as a favorite, and the info button opens its help. Three cards at the top open the shortcut's name, color and icon editor, the automation triggers, and the favorites, which can be reordered on their own screen.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -12,6 +12,7 @@ import SwiftUI
 // ===================================
 
 struct ActionPickerView: View {
+    @Environment(\.accent) private var accent
     let source: String
     // Only the code above where an inserted statement will land, for the variable menus. Nil means use all of the source.
     var codeAbove: String? = nil
@@ -267,7 +268,7 @@ struct ActionPickerView: View {
             } label: {
                 Label("Quick Add", systemImage: "bolt.fill")
             }
-            .tint(.accentColor)
+            .tint(accent.fill)
         }
         // No full swipe, so a long drag can't star something by accident.
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -333,8 +334,8 @@ struct ActionPickerView: View {
                     .foregroundStyle(.tint)
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.accentColor.opacity(colorScheme == .dark ? 0.12 : 0.18)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1.5))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent.fill.opacity(colorScheme == .dark ? 0.12 : 0.18)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(accent.fill.opacity(0.7), lineWidth: 1.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

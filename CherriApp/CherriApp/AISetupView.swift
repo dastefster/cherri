@@ -1,6 +1,6 @@
 // ===================================
 // AI Setup
-// v0.0.4 BUILD 2026-12-25 18:18
+// v0.0.6 BUILD 2027-01-01 02:48
 // Shows how to build the shortcut that turns a sentence into another shortcut: a slideshow that adds one action at a time and drops each variable into its slot, then what to know about the AI you pick. Opened from the Guide, Documentation and What's New, and shown once by itself in 1.2.0.
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -22,8 +22,9 @@ struct AISetupView: View {
 
             Section("Good to know") {
                 note("dice", .purple, "**Results vary by model.** Stronger models write better code. If a shortcut comes out wrong, run it again, word it differently or try another model.")
-                note("icloud", .blue, "**Cloud Pro needs iCloud+ with 200 GB or more.** Cloud Pro, Cloud and ChatGPT all have usage limits. On-Device can't be used, because the prompt is too long for it.")
-                note("square.grid.2x2", .orange, "**Other AI apps work too.** Use any action that takes text and gives back text, like Ask Claude. Put it where Use Model is.")
+                note("icloud", .blue, "**We recommend Cloud Pro.** Of the choices in Use Model, it wrote the best code in our tests. It needs iCloud+ with 200 GB or more. If you have a ChatGPT subscription, ChatGPT is a good second choice. Plain Cloud makes more mistakes.")
+                note("square.grid.2x2", .orange, "**Other AI apps work too.** Use any action that takes text and gives back text, like Ask Claude, which also did very well. Put it where Use Model is.")
+                note("hourglass", .gray, "**Every model has usage limits.** The prompt is long, so each shortcut you build counts for more than a normal question. On-Device can't be used, because the prompt is too long for it.")
                 note("bolt.badge.clock", .green, "**Automations arrive switched off.** Shortcuts does that to every one. Open the new shortcut, turn on each trigger, and pick anything it asks for, like a place.")
             }
 
@@ -126,6 +127,7 @@ private enum AISlide: Int, CaseIterable {
 // ===================================
 
 struct AISetupSlideshow: View {
+    @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
@@ -220,7 +222,7 @@ struct AISetupSlideshow: View {
             HStack(spacing: 8) {
                 ForEach(AISlide.allCases, id: \.self) { other in
                     Capsule()
-                        .fill(other == slide ? Color("CherriPurpleText") : Color.primary.opacity(0.2))
+                        .fill(other == slide ? accent.link : Color.primary.opacity(0.2))
                         .frame(width: other == slide ? 20 : 8, height: 8)
                         .padding(.vertical, 12)
                         .contentShape(Rectangle())
@@ -263,7 +265,7 @@ struct AISetupSlideshow: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Color("CherriPurpleText"))
+                .foregroundStyle(accent.link)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color(UIColor.secondarySystemGroupedBackground)))
                 .contentShape(Circle())
@@ -280,6 +282,7 @@ struct AISetupSlideshow: View {
 
 // The shortcut as it is built, drawn like the Shortcuts editor. On the last slide it steps back behind a run of it.
 private struct AIStage: View {
+    @Environment(\.accent) private var accent
     let slide: AISlide
     let isFilled: Bool
 
@@ -320,7 +323,7 @@ private struct AIStage: View {
                 card(step, filled: isShown && (!isCurrent || filled))
                     .overlay {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color("CherriPurpleText"), lineWidth: isCurrent ? 2 : 0)
+                            .strokeBorder(accent.link, lineWidth: isCurrent ? 2 : 0)
                     }
                     .opacity(isShown ? 1 : 0)
                     .offset(y: isShown ? 0 : 24)

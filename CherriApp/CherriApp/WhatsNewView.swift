@@ -1,6 +1,6 @@
 // ===================================
 // What's New Screen
-// v0.0.7 BUILD 2026-12-25 18:08
+// v0.0.8 BUILD 2027-01-01 00:34
 // The release notes screen: the app icon on top, then one section per version, newest first, each line a colored icon tile with a title and a short description (the same tiles as Settings, just bigger), and a small thank-you line at the very end. Pushed from Settings, About, and also shown once as a sheet with a Continue button after an update (see WhatsNewReleases for the data and the rule).
 // dev by @dastefster 🍒🔨
 // ===================================
@@ -12,6 +12,7 @@ import SwiftUI
 // ===================================
 
 struct WhatsNewView: View {
+    @Environment(\.accent) private var accent
     let releases: [WhatsNewRelease]
     var showsAISetupLink = true
 
@@ -30,7 +31,7 @@ struct WhatsNewView: View {
                 // Quiet on purpose: thin and small at the end of the list, in the app's purple so it doesn't read as another description.
                 Text("Thank you for using Cherri Shortcuts")
                     .font(.footnote.weight(.light))
-                    .foregroundStyle(Color("CherriPurpleText"))
+                    .foregroundStyle(accent.link)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 36)
             }
@@ -94,7 +95,7 @@ struct WhatsNewView: View {
                 if item.opensAISetup && showsAISetupLink {
                     NavigationLink("See how to set it up") { AISetupView() }
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color("CherriPurpleText"))
+                        .foregroundStyle(accent.link)
                         .padding(.top, 4)
                 }
             }
@@ -127,7 +128,7 @@ struct WhatsNewSheet: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .accentButton()
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
                     .background(.bar)
