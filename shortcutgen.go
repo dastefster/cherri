@@ -1,5 +1,7 @@
 /*
  * Copyright (c) Cherri
+ *
+ * Modified for Cherri Shortcuts by Stefan Hottel. First changed on 2026-10-11, last changed on 2026-12-25.
  */
 
 package main

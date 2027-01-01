@@ -1,5 +1,7 @@
 /*
 Apple Intelligence actions.
+
+Modified for Cherri Shortcuts by Stefan Hottel. First changed on 2026-10-15, last changed on 2026-12-15.
 */
 
 enum generativeResultType {

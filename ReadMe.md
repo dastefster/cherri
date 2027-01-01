@@ -1,3 +1,5 @@
+> **This is a modified build of Cherri**, used in the iOS app Cherri Shortcuts. It isn't the original, and the Cherri developers don't make or maintain it. For Cherri itself, go to [electrikmilk/cherri](https://github.com/electrikmilk/cherri). [See what's different here](MODIFICATIONS.md).
+
 <img width="200" height="200" alt="Cherri Icon" src="https://github.com/user-attachments/assets/a9c23532-a1df-41ec-bd5b-6621f54064c8" />
 
 # Cherri

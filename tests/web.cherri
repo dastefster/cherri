@@ -1,3 +1,4 @@
+// Modified for Cherri Shortcuts by Stefan Hottel. First changed on 2026-10-15, last changed on 2026-10-21.
 const API_URL = "https://www.icloud.com/shortcuts/api/records/5ed735394c1e41cc8899bedb72e47f71"
 
 // downloadURL: iCloud Shortcuts records API returns stable, predictable JSON.

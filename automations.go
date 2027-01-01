@@ -1,3 +1,5 @@
+// Modified for Cherri Shortcuts by Stefan Hottel. First changed on 2026-10-15, last changed on 2027-01-01.
+
 package main
 
 import (
